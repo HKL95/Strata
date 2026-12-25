@@ -146,7 +146,7 @@ struct StrataRefreshBadge: View {
                     .accessibilityIdentifier("strata.refreshDays")
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-                cachedExpiry = StrataRefreshExpiry.installedExpiry(); expiry = cachedExpiry
+                cachedExpiry = StrataRefreshExpiry.installedExpiry(); self.expiry = cachedExpiry
             }
         }
     }
