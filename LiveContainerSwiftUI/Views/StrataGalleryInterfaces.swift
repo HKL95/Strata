@@ -111,6 +111,9 @@ struct StrataGalleryScreen: View {
         .onAppear { visible = true; if !filtered.contains(where: { liveBoardAppKey($0) == selectedKey }) { selectedKey = filtered.first.map(liveBoardAppKey) ?? "" }; prefetch(); bind() }
         .onDisappear { visible = false; controller.stop(); audio.stop() }
         .onChange(of: selectedKey) { _ in if sounds && phase == .active { audio.play() }; prefetch() }
+        .onChange(of: category) { _ in if sounds && phase == .active { audio.play() } }
+        .onChange(of: detailsIndex) { _ in if sounds && details { audio.play() } }
+        .onChange(of: details) { open in if sounds { audio.play(open ? .select : .back) } }
         .onChange(of: filtered.map(liveBoardAppKey)) { keys in if !keys.contains(selectedKey) { selectedKey = keys.first ?? "" } }
         .onChange(of: phase) { value in if value == .active { busy = false; bind() } else { controller.stop() } }
         .onReceive(NotificationCenter.default.publisher(for: LiveBoardControllerInput.pauseNotification)) { _ in controller.stop() }
@@ -401,7 +404,7 @@ struct StrataGalleryScreen: View {
     }
     private func showDetails() { guard selected != nil else { return }; detailsIndex = 0; details = true }
     private func activate(_ app: LCAppModel) {
-        guard !busy else { return }; busy = true; controller.stop(); audio.stop(); launch(app)
+        guard !busy else { return }; busy = true; controller.stop(); if sounds { audio.play(.select) }; launch(app)
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { busy = false }
     }
     private func select(_ index: Int) {

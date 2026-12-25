@@ -1,5 +1,6 @@
 import SwiftUI
 import ImageIO
+import AVFoundation
 
 /// User-owned artwork stays outside executable guest bundles.
 @MainActor final class LiveBoardArtworkStore: ObservableObject {
@@ -49,6 +50,13 @@ import ImageIO
         let maximum = kind == .background ? 1600 : 640
         Task { [weak self] in
             let image = await Task.detached(priority: .userInitiated) { () -> UIImage? in
+                if LiveBoardArtworkFiles.videoExtensions.contains(url.pathExtension.lowercased()) {
+                    // Still frame shown while the video is not playing.
+                    let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+                    generator.appliesPreferredTrackTransform = true
+                    generator.maximumSize = CGSize(width: maximum, height: maximum)
+                    return (try? generator.copyCGImage(at: .zero, actualTime: nil)).map { UIImage(cgImage: $0) }
+                }
                 guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: maximum] as CFDictionary) else { return nil }
                 return UIImage(cgImage: cg)
             }.value
@@ -76,6 +84,33 @@ import ImageIO
     /// Starts background decodes so neighbouring selections are ready before the user reaches them.
     func prefetch(_ keys: [String], kinds: [Kind], mode: String = "bigPicture") {
         for key in keys { for kind in kinds { _ = image(for: key, kind: kind, mode: mode) } }
+    }
+
+    /// The assigned GIF or video for this slot, if it has one.
+    func motionURL(for key: String, kind: Kind, mode: String = "bigPicture") -> URL? {
+        guard let filename = mappings[mode + ":" + kind.rawValue + ":" + key],
+              LiveBoardArtworkFiles.motionExtensions.contains((filename as NSString).pathExtension.lowercased()) else { return nil }
+        return files.existingURL(filename)
+    }
+    /// Copies a GIF or short video unchanged so it keeps its animation.
+    func saveMotion(_ source: URL, for key: String, kind: Kind, mode: String = "bigPicture") throws {
+        let ext = source.pathExtension.lowercased()
+        guard LiveBoardArtworkFiles.motionExtensions.contains(ext) else { throw CocoaError(.fileReadUnsupportedScheme) }
+        let size = (try source.resourceValues(forKeys: [.fileSizeKey])).fileSize ?? 0
+        guard size <= 100 * 1024 * 1024 else { throw CocoaError(.fileReadTooLarge) }
+        try files.prepare()
+        let id = mode + ":" + kind.rawValue + ":" + key
+        guard let folder = LiveBoardArtworkFiles.folder(mode: mode, kind: kind.rawValue) else { throw CocoaError(.fileWriteInvalidFileName) }
+        let filename = folder + "/" + LiveBoardArtworkFiles.filename(key: key, ext: ext)
+        guard let url = files.visibleURL(filename) else { throw CocoaError(.fileWriteInvalidFileName) }
+        try FileManager.default.copyItem(at: source, to: url)
+        var map = mappings
+        var previousFiles = [map[id]].compactMap { $0 }
+        if mode == "bigPicture", let legacy = map.removeValue(forKey: kind.rawValue + ":" + key) { previousFiles.append(legacy) }
+        map[id] = filename; mappingCache = map; defaults.set(map, forKey: "LiveBoardConsoleArtwork")
+        removeUnreferenced(previousFiles, mappings: map)
+        writeIndex()
+        requests[id] = nil; missing.remove(id); cache.removeObject(forKey: id as NSString); revision += 1
     }
 
     func save(_ image: UIImage, for key: String, kind: Kind, mode: String = "bigPicture") throws {

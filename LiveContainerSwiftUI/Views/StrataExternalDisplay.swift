@@ -1,0 +1,146 @@
+import SwiftUI
+import UIKit
+
+/// Without this an external screen only mirrors the iPhone. Strata moves its own window to the
+/// external screen, laid out for that screen's shape, and leaves a black touchpad on the iPhone.
+@MainActor final class StrataExternalDisplay {
+    static let shared = StrataExternalDisplay()
+    static let key = "StrataExternalDisplay"
+    static let appsKey = "StrataExternalApps"
+
+    private weak var external: UIWindowScene?
+    private var remote: UIWindow?
+    private var moved: [(window: UIWindow, scene: UIWindowScene, frame: CGRect)] = []
+
+    private var enabled: Bool { LCUtils.appGroupUserDefault.object(forKey: Self.key) as? Bool ?? true }
+
+    func connect(_ scene: UIWindowScene) {
+        external = scene
+        refresh(retries: 10)
+    }
+    func disconnect(_ scene: UIScene) {
+        guard scene === external else { return }
+        restore()
+        external = nil
+    }
+    /// Applies the current setting. Retries while the iPhone window is still being created.
+    func refresh(retries: Int = 0) {
+        guard let external, enabled else { restore(); return }
+        guard moved.isEmpty else { return }
+        let phone = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0 !== external && $0.screen == UIScreen.main }
+        let windows = phone?.windows.filter { !$0.isHidden && $0.windowLevel == .normal } ?? []
+        guard let phone, !windows.isEmpty else {
+            if retries > 0 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.refresh(retries: retries - 1) }
+            }
+            return
+        }
+        for window in windows {
+            moved.append((window, phone, window.frame))
+            window.windowScene = external
+            fit(window, to: external)
+        }
+        let black = UIWindow(windowScene: phone)
+        black.rootViewController = StrataRemoteController()
+        black.isHidden = false
+        remote = black
+        UIApplication.shared.isIdleTimerDisabled = true
+    }
+    /// Lays the window out at a phone-like point size with the external screen's aspect ratio, then scales it up.
+    private func fit(_ window: UIWindow, to scene: UIWindowScene) {
+        scene.screen.overscanCompensation = .none
+        let target = scene.coordinateSpace.bounds
+        let height: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 810 : 430
+        let scale = max(1, target.height / height)
+        window.transform = .identity
+        window.bounds = CGRect(x: 0, y: 0, width: target.width / scale, height: target.height / scale)
+        window.center = CGPoint(x: target.midX, y: target.midY)
+        window.transform = CGAffineTransform(scaleX: scale, y: scale)
+        // Render at the external screen's real resolution rather than upscaling.
+        if #available(iOS 17.0, *) { window.traitOverrides.displayScale = scene.screen.scale * scale }
+    }
+    func restore() {
+        for item in moved {
+            item.window.transform = .identity
+            if #available(iOS 17.0, *) { item.window.traitOverrides.remove(UITraitDisplayScale.self) }
+            item.window.windowScene = item.scene
+            item.window.frame = item.frame
+        }
+        if !moved.isEmpty {
+            moved.first?.window.makeKeyAndVisible()
+            UIApplication.shared.isIdleTimerDisabled = false
+        }
+        moved.removeAll()
+        remote?.isHidden = true
+        remote = nil
+    }
+}
+
+final class StrataExternalSceneDelegate: NSObject, UIWindowSceneDelegate {
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+        if let scene = scene as? UIWindowScene { StrataExternalDisplay.shared.connect(scene) }
+    }
+    func sceneDidDisconnect(_ scene: UIScene) { StrataExternalDisplay.shared.disconnect(scene) }
+}
+
+/// Black iPhone screen that doubles as a touchpad for the interfaces with controller navigation.
+private final class StrataRemoteController: UIViewController {
+    override var prefersStatusBarHidden: Bool { true }
+    override var prefersHomeIndicatorAutoHidden: Bool { true }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .black
+
+        for direction in [UISwipeGestureRecognizer.Direction.left, .right, .up, .down] {
+            let swipe = UISwipeGestureRecognizer(target: self, action: #selector(swiped(_:)))
+            swipe.direction = direction
+            view.addGestureRecognizer(swipe)
+        }
+        let tap = UITapGestureRecognizer(target: self, action: #selector(confirm))
+        let twoFingers = UITapGestureRecognizer(target: self, action: #selector(back))
+        twoFingers.numberOfTouchesRequired = 2
+        let hold = UILongPressGestureRecognizer(target: self, action: #selector(options(_:)))
+        view.addGestureRecognizer(tap)
+        view.addGestureRecognizer(twoFingers)
+        view.addGestureRecognizer(hold)
+
+        let hint = UILabel()
+        hint.text = "Showing on external display\nSwipe to move · Tap to open · Hold for options · Two-finger tap to go back"
+        hint.numberOfLines = 0
+        hint.textAlignment = .center
+        hint.textColor = UIColor(white: 0.3, alpha: 1)
+        hint.font = .preferredFont(forTextStyle: .footnote)
+
+        let show = UIButton(type: .system)
+        show.setTitle("Show on iPhone", for: .normal)
+        show.tintColor = UIColor(white: 0.4, alpha: 1)
+        show.addTarget(self, action: #selector(showOnPhone), for: .touchUpInside)
+
+        for item in [hint, show] as [UIView] {
+            item.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(item)
+        }
+        NSLayoutConstraint.activate([
+            hint.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            hint.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            hint.widthAnchor.constraint(equalTo: view.widthAnchor, constant: -48),
+            show.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            show.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -20),
+        ])
+    }
+    private func send(_ command: LiveBoardControllerInput.Command) { LiveBoardControllerInput.current?.onCommand?(command) }
+    @objc private func swiped(_ gesture: UISwipeGestureRecognizer) {
+        switch gesture.direction {
+        case .left: send(.left)
+        case .right: send(.right)
+        case .up: send(.up)
+        default: send(.down)
+        }
+    }
+    @objc private func confirm() { send(.confirm) }
+    @objc private func back() { send(.back) }
+    @objc private func options(_ gesture: UILongPressGestureRecognizer) { if gesture.state == .began { send(.details) } }
+    @objc private func showOnPhone() { StrataExternalDisplay.shared.restore() }
+}

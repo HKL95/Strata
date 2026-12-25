@@ -32,9 +32,11 @@ struct LiveBoardArtworkFiles {
         let type = kind == "cover" ? "Covers" : kind == "portrait" ? "Portraits" : "Backgrounds"
         return interface + "/" + type
     }
-    static func filename(key: String) -> String {
+    static let videoExtensions = ["mp4", "mov", "m4v"]
+    static let motionExtensions = ["gif"] + videoExtensions
+    static func filename(key: String, ext: String = "jpg") -> String {
         let clean = key.map { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" ? $0 : "-" }
-        return String(String(clean).prefix(72)) + "-" + UUID().uuidString + ".jpg"
+        return String(String(clean).prefix(72)) + "-" + UUID().uuidString + "." + ext
     }
     func migrate(_ mappings: [String: String]) throws -> [String: String] {
         try prepare()

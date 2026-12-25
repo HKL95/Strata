@@ -17,6 +17,7 @@ struct LiveBoardConsoleScreen: View {
     @State private var layoutSettings = false
     @State private var movingLaunchButton = false
     @State private var dragOrigin: CGPoint?
+    @AppStorage("StrataCinematicWideTiles", store: LCUtils.appGroupUserDefault) private var wideTiles = false
     private var consoleLayout: LiveBoardConsoleLayout { LiveBoardConsoleLayout.decode(savedConsoleLayouts, mode: mode) }
     private func updateConsoleLayout(_ action: (inout LiveBoardConsoleLayout) -> Void) {
         var layout = consoleLayout; action(&layout)
@@ -165,11 +166,14 @@ struct LiveBoardConsoleScreen: View {
         .sheet(isPresented: $managingCategories, onDismiss: bindController) { categoryManager }
         .sheet(isPresented: $searching, onDismiss: bindController) { searchSheet }
         .sheet(item: $picker, onDismiss: bindController) { request in
-            LiveBoardWallpaperPicker { image in
-                if let image {
-                    do { try artwork.save(image, for: request.key, kind: request.kind, mode: mode) }
-                    catch { artworkError = error.localizedDescription }
-                }
+            StrataArtworkPicker { image, motion, failure in
+                do {
+                    if let motion {
+                        defer { try? FileManager.default.removeItem(at: motion) }
+                        try artwork.saveMotion(motion, for: request.key, kind: request.kind, mode: mode)
+                    } else if let image { try artwork.save(image, for: request.key, kind: request.kind, mode: mode) }
+                    else if let failure { artworkError = failure }
+                } catch { artworkError = error.localizedDescription }
                 picker = nil
             }
         }
@@ -181,7 +185,13 @@ struct LiveBoardConsoleScreen: View {
         .onAppear { consoleVisible = true; launchReturned = false; migrateLibrariesIfNeeded(); bindController() }
         .task { await Task.yield(); bindController() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in artwork.reloadFromDisk(); bindController() }
-        .onChange(of: navigation.selectedIndex) { _ in if sounds && scenePhase == .active { audio.play() } }
+        .onChange(of: navigation.selectedIndex) { _ in cue() }
+        .onChange(of: navigation.focus) { _ in cue() }
+        .onChange(of: navigation.headerIndex) { _ in cue() }
+        .onChange(of: detailsIndex) { _ in if details { cue() } }
+        .onChange(of: details) { open in cue(open ? .select : .back) }
+        .onChange(of: activeCategory) { _ in cue() }
+        .onChange(of: favoritesOnly) { _ in cue() }
         .onDisappear { consoleVisible = false; controller.stop(); audio.stop() }
         .onChange(of: scenePhase) { phase in
             if phase == .active { bindController() } else { controller.stop() }
@@ -222,6 +232,10 @@ struct LiveBoardConsoleScreen: View {
             // straight to the new image, so there is never a frame without a background.
             LiveBoardCrossfadeImage(image: backdropTop?.image, id: backdropTop?.id ?? "", animated: !reduceMotion)
                 .frame(width: size.width, height: size.height)
+            if let app = selected, !reduceMotion, !launching, let url = artwork.motionURL(for: liveBoardAppKey(app), kind: .background, mode: mode) {
+                StrataMotionView(url: url, playing: scenePhase == .active && consoleVisible, maxPixels: 960)
+                    .frame(width: size.width, height: size.height).id(url)
+            }
             LinearGradient(colors: [.black.opacity(0.25), .black.opacity(0.15), .black.opacity(0.85)], startPoint: .top, endPoint: .bottom)
             LinearGradient(colors: [.black.opacity(0.68), .clear], startPoint: .leading, endPoint: .trailing)
         }.frame(width: size.width, height: size.height).clipped()
@@ -256,6 +270,7 @@ struct LiveBoardConsoleScreen: View {
                 }.accessibilityIdentifier(index == 0 ? "console.library" : "console.favorites")
             }
             Spacer(minLength: 0)
+            if landscape { StrataStatusClock() }
             Button { openSearch() } label: { Image(systemName: "magnifyingglass").frame(width: 36, height: 36) }.accessibilityLabel("Search").accessibilityIdentifier("console.search")
             Button { controller.stop(); openManagement() } label: {
                 Image(systemName: "square.grid.2x2").frame(width: 36, height: 36)
@@ -373,7 +388,7 @@ struct LiveBoardConsoleScreen: View {
     }
     private func cover(_ app: LCAppModel, selected: Bool, landscape: Bool, scale: CGFloat) -> some View {
         let h: CGFloat = (bigPicture ? (landscape ? 112 : 180) : (selected ? (landscape ? 106 : 128) : (landscape ? 78 : 88))) * scale
-        let w: CGFloat = bigPicture ? (selected ? h * 1.7 : h * 0.68) : h
+        let w: CGFloat = bigPicture ? (selected ? h * 1.7 : h * 0.68) : (wideTiles ? h * 16 / 9 : h)
         let key = liveBoardAppKey(app)
         let primary: LiveBoardArtworkStore.Kind = bigPicture && !selected ? .portrait : .cover
         let secondary: LiveBoardArtworkStore.Kind = primary == .cover ? .portrait : .cover
@@ -386,6 +401,11 @@ struct LiveBoardConsoleScreen: View {
                 Image(uiImage: image).resizable().scaledToFill().frame(width: w, height: h).clipped()
             } else {
                 LiveBoardIconImage(app: app, dark: darkIcons).frame(width: bigPicture ? h * 0.65 : h, height: bigPicture ? h * 0.65 : h)
+            }
+            // Only the selected tile animates, to keep scrolling smooth.
+            if selected, !reduceMotion, !launching, let url = artwork.motionURL(for: key, kind: primary, mode: mode) {
+                StrataMotionView(url: url, playing: scenePhase == .active && consoleVisible, maxPixels: 480)
+                    .frame(width: w, height: h).allowsHitTesting(false).id(url)
             }
         }
         .frame(width: w, height: h)
@@ -448,6 +468,11 @@ struct LiveBoardConsoleScreen: View {
                     Slider(value: Binding(get: { consoleLayout.iconScale }, set: { value in updateConsoleLayout { $0.iconScale = value } }), in: 0.65...2.5)
                         .accessibilityIdentifier("console.layout.scale")
                     Text("\(Int(consoleLayout.iconScale * 100))% · Size is limited to the available screen height.").font(.footnote)
+                }
+                if !bigPicture {
+                    Section("Tile shape") {
+                        Toggle("Landscape tiles (16:9)", isOn: $wideTiles).accessibilityIdentifier("console.layout.wide")
+                    }
                 }
                 Section("Play button size") {
                     Slider(value: Binding(get: { consoleLayout.launchScale }, set: { value in updateConsoleLayout { $0.launchScale = value } }), in: 0.75...2)
@@ -537,6 +562,9 @@ struct LiveBoardConsoleScreen: View {
         if keys.contains(key) { keys.removeAll { $0 == key } } else { keys.append(key) }
         if let data = try? JSONEncoder().encode(keys), let string = String(data: data, encoding: .utf8) { favorites = string }
     }
+    private func cue(_ kind: LiveBoardNavigationAudio.Cue = .move) {
+        if sounds && scenePhase == .active { audio.play(kind) }
+    }
     private func openSearch() { controller.stop(); searching = true }
     private func showDetails() { guard selected != nil else { return }; detailsIndex = 0; details = true }
     private func detailAction(_ index: Int, app: LCAppModel) {
@@ -563,7 +591,7 @@ struct LiveBoardConsoleScreen: View {
         let launcherWindow = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .flatMap { $0.windows }.first { $0.isKeyWindow }
         LiveBoardOrientation.setLandscape(false, window: launcherWindow)
-        controller.stop(); audio.stop(); launching = true
+        controller.stop(); cue(.select); launching = true
         Task { @MainActor in
             if gameMode, let launchInGameMode { await launchInGameMode(app) }
             else if forceJIT, let launchWithJIT { await launchWithJIT(app) } else { await launch(app) }

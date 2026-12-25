@@ -52,6 +52,8 @@ struct LiveBoardHomeScreen: View {
     private var reduceMotion: Bool { systemReduceMotion || customReduceMotion }
     @State private var layout = LiveBoardHomeLayout()
     @State private var page = 1
+    @StateObject private var audio = LiveBoardNavigationAudio()
+    @AppStorage("LiveBoardConsoleSounds", store: LCUtils.appGroupUserDefault) private var sounds = true
     @State private var pagerMotion = StrataHomePagerMotion()
     @ObservedObject private var widgetPhotos = LiveBoardWidgetPhotos.shared
     @State private var managingPages = false
@@ -153,6 +155,7 @@ struct LiveBoardHomeScreen: View {
             }
         }
         .onChange(of: scenePhase) { phase in if phase == .active { wallpapers.reload() } }
+        .onChange(of: page) { _ in if sounds && scenePhase == .active { audio.play() } }
         .background(LiveBoardOrientationLock(mask: .portrait))
         .onChange(of: categories) { _ in LiveBoardSharedCategories.importFromHome() }
         .onChange(of: homeCategories) { _ in LiveBoardSharedCategories.importFromHome() }

@@ -88,6 +88,7 @@ struct StrataSwitchboard: View {
         .background(LiveBoardOrientationLock(mask: .landscape))
         .onAppear { visible = true; selectedKey = filtered.first.map(liveBoardAppKey) ?? ""; bind() }
         .onDisappear { visible = false; controller.stop(); audio.stop() }
+        .onChange(of: category) { _ in if sounds && phase == .active { audio.play() } }
         .onChange(of: phase) { value in if value == .active { busy = false; bind() } else { controller.stop() } }
         .onReceive(NotificationCenter.default.publisher(for: LiveBoardControllerInput.pauseNotification)) { _ in controller.stop() }
         .onReceive(NotificationCenter.default.publisher(for: LiveBoardControllerInput.resumeNotification)) { _ in busy = false; bind() }
@@ -195,7 +196,7 @@ struct StrataSwitchboard: View {
     }
 
     private func activate(_ app: LCAppModel) {
-        guard !busy else { return }; busy = true; controller.stop(); launch(app)
+        guard !busy else { return }; busy = true; controller.stop(); if sounds { audio.play(.select) }; launch(app)
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { busy = false }
     }
     private func bind() {

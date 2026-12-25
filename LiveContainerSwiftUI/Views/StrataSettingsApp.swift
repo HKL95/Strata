@@ -26,6 +26,8 @@ struct StrataSettingsApp: View {
     @State private var errorInfo: String?
     @AppStorage(LiveBoardSharedCategories.enabledKey, store: LCUtils.appGroupUserDefault) private var universalCategories = true
     @AppStorage("LiveBoardConsoleSounds", store: LCUtils.appGroupUserDefault) private var sounds = true
+    @AppStorage(StrataExternalDisplay.key, store: LCUtils.appGroupUserDefault) private var externalDisplay = true
+    @AppStorage(StrataExternalDisplay.appsKey, store: LCUtils.appGroupUserDefault) private var externalApps = true
     @AppStorage("StrataResumeAfterSystemClose", store: LCUtils.appGroupUserDefault) private var resumeAfterSystemClose = false
     @AppStorage("StrataKeepGuestAlive", store: LCUtils.appGroupUserDefault) private var keepGuestAlive = false
     @AppStorage("StrataSeamlessSwitching", store: LCUtils.appGroupUserDefault) private var seamlessSwitching = true
@@ -129,6 +131,10 @@ struct StrataSettingsApp: View {
             Toggle(isOn: $sounds) { row("Navigation sounds", symbol: "speaker.wave.2.fill", tint: .pink) }
             link("switcher")
         }
+        Section {
+            Toggle(isOn: Binding(get: { externalDisplay }, set: { externalDisplay = $0; StrataExternalDisplay.shared.refresh() })) { row("Strata on external display", symbol: "tv", tint: .blue) }
+            Toggle(isOn: $externalApps) { row("Apps on external display", symbol: "display", tint: .purple) }
+        } header: { Text("External Display") } footer: { Text("Uses the external screen's shape and turns the iPhone screen black. Apps on the external display is experimental: use a game controller, and turn it off if an app looks wrong. It applies the next time an app is opened.") }
         Section("Apps") {
             actionRow("Manage Apps", symbol: "square.stack.3d.up", tint: .blue, id: "settings.manage") { openManagement() }
             link("iphone"); link("extensions"); link("sources"); link("tweaks")

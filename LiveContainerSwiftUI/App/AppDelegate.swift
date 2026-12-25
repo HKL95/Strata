@@ -48,7 +48,9 @@ import Intents
     
     func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
         let configuration = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
-        configuration.delegateClass = SceneDelegate.self
+        // External displays are non-interactive scenes with their own delegate.
+        configuration.delegateClass = connectingSceneSession.role.rawValue.contains("ExternalDisplay")
+            ? StrataExternalSceneDelegate.self : SceneDelegate.self
         return configuration
     }
     

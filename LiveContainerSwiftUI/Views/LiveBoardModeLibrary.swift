@@ -185,19 +185,28 @@ struct StrataArrangeMenus: View {
     }
 }
 
+extension StrataLauncherOrder {
+    /// Live reorder while dragging: the dragged tile takes the hovered tile's place, in either direction.
+    static func drag(_ appKey: String, over target: String, all: [LCAppModel]) {
+        let order = apply(all, order: LCUtils.appGroupUserDefault.string(forKey: key) ?? "[]").map(liveBoardAppKey)
+        guard appKey != target, let from = order.firstIndex(of: appKey), let to = order.firstIndex(of: target) else { return }
+        place(appKey, relativeTo: target, after: from < to, all: all)
+    }
+}
+
 /// Drag a tile onto another to place it there in the shared order.
 struct StrataReorderDropDelegate: DropDelegate {
     let targetKey: String
     let all: [LCAppModel]
+    static var dragging: String?
+    func dropEntered(info: DropInfo) {
+        if let key = Self.dragging { withAnimation(.easeInOut(duration: 0.18)) { StrataLauncherOrder.drag(key, over: targetKey, all: all) } }
+    }
     func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
     func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [UTType.plainText]) }
     func performDrop(info: DropInfo) -> Bool {
-        guard let provider = info.itemProviders(for: [UTType.plainText]).first else { return false }
-        let target = targetKey, apps = all
-        _ = provider.loadObject(ofClass: NSString.self) { object, _ in
-            guard let key = object as? String else { return }
-            DispatchQueue.main.async { StrataLauncherOrder.place(key, relativeTo: target, after: false, all: apps) }
-        }
+        // The order was already updated while hovering.
+        Self.dragging = nil
         return true
     }
 }
@@ -205,7 +214,7 @@ struct StrataReorderDropDelegate: DropDelegate {
 extension View {
     /// Long-press-and-drag reordering for launcher tiles.
     func strataReorderable(_ key: String, all: [LCAppModel]) -> some View {
-        onDrag { NSItemProvider(object: key as NSString) }
+        onDrag { StrataReorderDropDelegate.dragging = key; return NSItemProvider(object: key as NSString) }
             .onDrop(of: [UTType.plainText], delegate: StrataReorderDropDelegate(targetKey: key, all: all))
     }
 }
