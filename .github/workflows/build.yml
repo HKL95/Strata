@@ -1,6 +1,8 @@
 name: Xcode - Build
 
 on: 
+  push:
+    branches: [control-original]
   workflow_dispatch:
     inputs: 
       release__nightly:
@@ -8,10 +10,15 @@ on:
         type: boolean
         required: false
 
+# Only the newest commit's build matters: a new push cancels the one still running.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Build using xcodebuild command
-    runs-on: xcode-27
+    runs-on: macos-26-intel
     env:
       scheme: LiveContainer
       archive_path: archive
@@ -23,11 +30,13 @@ jobs:
     steps:
       - uses: maxim-lobanov/setup-xcode@v1
         with:
-          xcode-version: '27.2'
+          xcode-version: '26'
       - name: Checkout
         uses: actions/checkout@v6
         with:
           submodules: recursive
+      - name: Fetch bundled dependencies
+        run: python3 Scripts/fetch-bundled-dependencies.py
       - name: Set Scheme
         id: scheme
         run: |

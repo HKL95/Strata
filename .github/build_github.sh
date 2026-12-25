@@ -1,6 +1,8 @@
 # copy lc
-wget https://github.com/LiveContainer/dylibify/releases/download/1.0/dylibify
-chmod +x dylibify
+# built from a pinned commit so it runs on Intel and Apple Silicon runners
+git clone -q https://github.com/LiveContainer/dylibify dylibify-src
+git -C dylibify-src checkout -q 5daf713df9fb07724510490c88aa8e00061be14a || exit 1
+clang dylibify-src/main.m -framework Foundation -fobjc-arc -o dylibify || exit 1
 brew install ldid
 
 # move lc to working folder
@@ -52,6 +54,9 @@ rm ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/SideStore
 mv ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/SideStore.dylib ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/SideStore
 ldid -S"" ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/SideStore
 cp ./.github/sidelc/LCAppInfo.plist ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/
+
+# stop rather than package an IPA without SideStore
+[ -s ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/SideStore ] || { echo "SideStore binary missing"; exit 1; }
 
 # copy intents
 cp ./Payload/LiveContainer.app/Frameworks/SideStoreApp.framework/Intents.intentdefinition ./Payload/LiveContainer.app/
