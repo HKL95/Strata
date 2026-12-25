@@ -9,12 +9,20 @@ struct StrataLayoutMenu<Icon: View>: View {
     @ViewBuilder let icon: () -> Icon
     var body: some View {
         Menu {
-            Button("Choose Interface", systemImage: "square.grid.3x3.fill", action: chooseInterface)
             Button("Add game", systemImage: "plus.circle", action: addGame)
-            Button("JIT setup", systemImage: "bolt.fill", action: jitSetup)
             Button("Categories & visibility", systemImage: "tag", action: categories)
+            Button("Choose Interface", systemImage: "square.grid.3x3.fill", action: chooseInterface)
+            Button("JIT setup", systemImage: "bolt.fill", action: jitSetup)
         } label: { icon() }
+            .strataFixedMenuOrder()
             .accessibilityLabel("Layout")
             .accessibilityIdentifier("strata.layoutMenu")
+    }
+}
+
+extension View {
+    /// Keeps menu items in the written order, even when the menu opens upward.
+    @ViewBuilder func strataFixedMenuOrder() -> some View {
+        if #available(iOS 16.0, *) { menuOrder(.fixed) } else { self }
     }
 }

@@ -280,15 +280,15 @@ struct LiveBoardConsoleScreen: View {
                     .overlay(Circle().stroke(navigation.focus == .header && navigation.headerIndex == 2 ? .white : .clear, lineWidth: 2))
             }.accessibilityLabel("Manage apps").accessibilityIdentifier("console.manage")
             Menu {
-                Button("Choose Interface", systemImage: "square.grid.3x3.fill") { controller.stop(); openInterface() }.accessibilityIdentifier("console.interface")
                 Button("Add game", systemImage: "plus.circle") { controller.stop(); addingGame = true }.accessibilityIdentifier("console.addGame")
                 Button("Customize layout", systemImage: "slider.horizontal.3") { controller.stop(); layoutSettings = true }.accessibilityIdentifier("console.layout")
-                Button("JIT setup", systemImage: "bolt.fill") { controller.stop(); jitSetup = true }
                 Button("Categories & visibility", systemImage: "tag") { controller.stop(); managingCategories = true }.accessibilityIdentifier("console.categories.manage")
+                Button("Choose Interface", systemImage: "square.grid.3x3.fill") { controller.stop(); openInterface() }.accessibilityIdentifier("console.interface")
+                Button("JIT setup", systemImage: "bolt.fill") { controller.stop(); jitSetup = true }
             } label: {
                 Image(systemName: "rectangle.3.group").frame(width: 36, height: 36)
                     .overlay(Circle().stroke(navigation.focus == .header && navigation.headerIndex == 3 ? .white : .clear, lineWidth: 2))
-            }.accessibilityLabel("Layout").accessibilityIdentifier("console.layoutMenu")
+            }.strataFixedMenuOrder().accessibilityLabel("Layout").accessibilityIdentifier("console.layoutMenu")
             Button { controller.stop(); NotificationCenter.default.post(name: .strataOpenSettings, object: nil) } label: {
                 Image(systemName: "gearshape").frame(width: 36, height: 36)
                     .overlay(Circle().stroke(navigation.focus == .header && navigation.headerIndex == 4 ? .white : .clear, lineWidth: 2))
