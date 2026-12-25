@@ -10,6 +10,11 @@ on:
         type: boolean
         required: false
 
+# Only the newest commit's build matters: a new push cancels the one still running.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Build using xcodebuild command
