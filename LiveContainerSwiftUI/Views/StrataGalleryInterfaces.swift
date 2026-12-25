@@ -36,6 +36,7 @@ struct StrataGalleryScreen: View {
     @State private var category: String?
     @State private var gridColumns = 1
     @State private var editingLibrary = false
+    @State private var jitSetup = false
     @State private var newCategory = ""
     @State private var visible = false
     @State private var busy = false
@@ -126,6 +127,7 @@ struct StrataGalleryScreen: View {
             }
         }
         .sheet(isPresented: $editingLibrary, onDismiss: bind) { librarySheet }
+        .sheet(isPresented: $jitSetup, onDismiss: bind) { LiveBoardJITSetup() }
         .alert("Artwork", isPresented: Binding(get: { artworkError != nil }, set: { if !$0 { artworkError = nil } })) { Button("OK") { artworkError = nil } } message: { Text(artworkError ?? "") }
     }
 
@@ -144,7 +146,7 @@ struct StrataGalleryScreen: View {
         .frame(width: width, height: height)
         .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
     }
-    private func tileButton<Label: View>(_ app: LCAppModel, @ViewBuilder label: () -> Label) -> some View {
+    private func tileButton<Label: View>(_ app: LCAppModel, visible items: [LCAppModel], state: LiveBoardModeLibrary, @ViewBuilder label: () -> Label) -> some View {
         let key = liveBoardAppKey(app)
         return Button { if selectedKey == key { activate(app) } else { selectedKey = key } } label: { label() }
             .buttonStyle(.plain).id(key)
@@ -154,7 +156,7 @@ struct StrataGalleryScreen: View {
             .strataReorderable(key, all: apps)
             .contextMenu {
                 ForEach(Array(actions(app, arrange: false).enumerated()), id: \.offset) { _, action in Button(action.title, systemImage: action.symbol, action: action.run) }
-                StrataArrangeMenus(app: app, visible: filtered, all: apps, categories: library.categories, current: library.assignments[key]) { value in update { $0.assignments[key] = value } }
+                StrataArrangeMenus(app: app, visible: items, all: apps, categories: state.categories, current: state.assignments[key]) { value in update { $0.assignments[key] = value } }
             }
     }
     private func clock(_ font: Font = .headline) -> some View {
@@ -183,9 +185,9 @@ struct StrataGalleryScreen: View {
     }
     private var toolbarButtons: some View {
         HStack(spacing: 16) {
-            Button { controller.stop(); editingLibrary = true } label: { Image(systemName: "tag") }.accessibilityLabel("Categories and hidden apps")
             Button { controller.stop(); openManagement() } label: { Image(systemName: "square.grid.2x2") }.accessibilityLabel("Manage apps")
-            Button { controller.stop(); openInterface() } label: { Image(systemName: "slider.horizontal.3") }.accessibilityLabel("Interface")
+            StrataLayoutMenu(chooseInterface: { controller.stop(); openInterface() }, jitSetup: { controller.stop(); jitSetup = true },
+                             categories: { controller.stop(); editingLibrary = true }) { Image(systemName: "rectangle.3.group") }
         }.buttonStyle(.plain).font(.headline)
     }
     private var hints: some View {
@@ -260,11 +262,12 @@ struct StrataGalleryScreen: View {
     private func fullGrid<Cell: View>(_ geo: GeometryProxy, spacing: CGFloat, @ViewBuilder cell: @escaping (LCAppModel, Bool) -> Cell) -> some View {
         let fullWidth = geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing
         let width = cellWidth(geo, spacing: spacing)
+        let items = filtered, state = library
         return ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(width), spacing: spacing), count: Self.gridColumnCount), alignment: .center, spacing: spacing + 4) {
-                    ForEach(filtered, id: \.self) { app in
-                        tileButton(app) { cell(app, liveBoardAppKey(app) == selectedKey) }
+                    ForEach(items, id: \.self) { app in
+                        tileButton(app, visible: items, state: state) { cell(app, liveBoardAppKey(app) == selectedKey) }
                     }
                 }
                 .padding(.vertical, 16)
@@ -421,7 +424,7 @@ struct StrataGalleryScreen: View {
         category = all[(current + delta + all.count) % all.count]
     }
     private func bind() {
-        guard visible, !editingLibrary, picking == nil, !busy else { return }
+        guard visible, !editingLibrary, !jitSetup, picking == nil, !busy else { return }
         controller.onCommand = { command in
             if details {
                 let count = selected.map { actions($0).count } ?? 0

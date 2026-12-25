@@ -18,6 +18,7 @@ struct StrataSwitchboard: View {
     @State private var lastGradient: [Color] = [Color(white: 0.17), Color(white: 0.11)]
     @State private var category: String?
     @State private var editingLibrary = false
+    @State private var jitSetup = false
     @State private var newCategory = ""
     @State private var visible = false
     @State private var busy = false
@@ -44,6 +45,7 @@ struct StrataSwitchboard: View {
             let margin = max(28, geo.safeAreaInsets.leading + 20)
             let tile = max(96, min(geo.size.height * 0.46, 300))
             let items = filtered
+            let state = library
             ZStack {
                 // Tinted by the selected game's artwork or icon.
                 LinearGradient(colors: (selected.flatMap { StrataGameColors.gradient(artwork, app: $0) }) ?? lastGradient, startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -57,7 +59,7 @@ struct StrataSwitchboard: View {
                     ScrollViewReader { proxy in
                         ScrollView(.horizontal, showsIndicators: false) {
                             LazyHStack(alignment: .bottom, spacing: tile * 0.07) {
-                                ForEach(items, id: \.self) { app in gameTile(app, size: tile) }
+                                ForEach(items, id: \.self) { app in gameTile(app, size: tile, visible: items, state: state) }
                             }
                             .padding(.horizontal, margin)
                             .padding(.vertical, 8)
@@ -117,8 +119,9 @@ struct StrataSwitchboard: View {
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { editingLibrary = false } } }
             }
         }.onChange(of: editingLibrary) { value in if value { controller.stop() } }
+        .sheet(isPresented: $jitSetup, onDismiss: bind) { LiveBoardJITSetup() }
     }
-    private func gameTile(_ app: LCAppModel, size tile: CGFloat) -> some View {
+    private func gameTile(_ app: LCAppModel, size tile: CGFloat, visible items: [LCAppModel], state: LiveBoardModeLibrary) -> some View {
         let key = liveBoardAppKey(app)
         let isSelected = key == selectedKey
         let radius = tile * 0.035
@@ -158,7 +161,7 @@ struct StrataSwitchboard: View {
                                         if StrataGameFolder.url(app) != nil { Button(StrataGameFolder.title, systemImage: "folder") { StrataGameFolder.open(app) } }
                                         Button("App settings", systemImage: "gearshape") { controller.stop(); manage(app) }
                                         Button("Choose cover artwork", systemImage: "photo") { coverKey = key; choosingCover = true; controller.stop() }
-                                        StrataArrangeMenus(app: app, visible: filtered, all: apps, categories: library.categories, current: library.assignments[key]) { value in update { $0.assignments[key] = value } }
+                                        StrataArrangeMenus(app: app, visible: items, all: apps, categories: state.categories, current: state.assignments[key]) { value in update { $0.assignments[key] = value } }
                                         Button("Hide", systemImage: "eye.slash") { update { _ = $0.hidden.insert(key) } }
                                     }
     }
@@ -183,11 +186,14 @@ struct StrataSwitchboard: View {
     }
     private var shortcutButtons: some View {
         HStack(spacing: 22) {
-            roundButton("folder.badge.gearshape", label: "Categories and hidden apps", tint: .orange) { editingLibrary = true }
             roundButton("square.grid.2x2.fill", label: "Manage apps", tint: .red) { controller.stop(); openManagement() }
             roundButton("photo.fill", label: "Choose cover artwork", tint: .blue) { if let app = selected { coverKey = liveBoardAppKey(app); choosingCover = true; controller.stop() } }
             roundButton("gearshape.fill", label: "App settings", tint: .gray) { if let app = selected { controller.stop(); manage(app) } }
-            roundButton("slider.horizontal.3", label: "Interface", tint: .purple) { controller.stop(); openInterface() }
+            StrataLayoutMenu(chooseInterface: { controller.stop(); openInterface() }, jitSetup: { controller.stop(); jitSetup = true },
+                             categories: { editingLibrary = true }) {
+                Image(systemName: "rectangle.3.group").font(.system(size: 20, weight: .semibold)).foregroundStyle(.purple)
+                    .frame(width: 50, height: 50).background(Circle().fill(Color(white: 0.27)))
+            }
         }.buttonStyle(.plain)
     }
     private func roundButton(_ symbol: String, label: String, tint: Color, action: @escaping () -> Void) -> some View {
@@ -202,7 +208,7 @@ struct StrataSwitchboard: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { busy = false }
     }
     private func bind() {
-        guard visible, !editingLibrary, !choosingCover, !busy else { return }
+        guard visible, !editingLibrary, !jitSetup, !choosingCover, !busy else { return }
         controller.onCommand = { command in
             let items = filtered
             let index = items.firstIndex { liveBoardAppKey($0) == selectedKey } ?? 0
