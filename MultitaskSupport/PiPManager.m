@@ -44,14 +44,13 @@ static PiPManager* sharedInstance = nil;
     return self.pipController.isPictureInPictureActive && self.displayingDecoratedVC == vc;
 }
 
-- (instancetype)init {
-    NSError* error = nil;
-    [[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryPlayback error:&error];
-    [[AVAudioSession sharedInstance] setActive:YES withOptions:1 error:&error];
-    return self;
-}
 
 - (void)startPiPWithVC:(AppSceneViewController*)vc {
+    // Claim audio only when Picture in Picture is actually used, and share it: taking it just to check
+    // for PiP interrupted whatever was playing and reset Bluetooth speakers.
+    NSError* error = nil;
+    [[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryPlayback withOptions:AVAudioSessionCategoryOptionMixWithOthers error:&error];
+    [[AVAudioSession sharedInstance] setActive:YES error:&error];
     [self.pipController stopPictureInPicture];
     if(self.displayingVC) {
         [self.displayingDecoratedVC unminimizeWindowPiP];

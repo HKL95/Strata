@@ -1,6 +1,7 @@
 import UIKit
 import SwiftUI
 import Intents
+import AVFoundation
 
 @objc class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
@@ -13,6 +14,8 @@ import Intents
         if LCUtils.appGroupUserDefault.object(forKey: "LCJITEnablerType") == nil {
             LCUtils.appGroupUserDefault.set(JITEnablerType.BuiltIn.rawValue, forKey: "LCJITEnablerType")
         }
+        // Strata's own screens only make short cues and muted video, so they never take over other audio.
+        try? AVAudioSession.sharedInstance().setCategory(.ambient)
         StrataAutoRefresh.shared.register()
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
             Task { @MainActor in StrataAutoRefresh.shared.checkDue() }
