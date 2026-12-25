@@ -14,6 +14,13 @@ import UIKit
 
     private var enabled: Bool { LCUtils.appGroupUserDefault.object(forKey: Self.key) as? Bool ?? true }
 
+    /// Shown in Settings, to tell "no display" apart from "iOS is only mirroring".
+    var status: String {
+        if !moved.isEmpty { return "Status: showing on the external display." }
+        if external != nil { return "Status: display ready, not in use." }
+        return UIScreen.screens.count > 1 ? "Status: display detected, but iOS is only mirroring it." : "Status: no external display."
+    }
+
     func connect(_ scene: UIWindowScene) {
         external = scene
         refresh(retries: 10)
