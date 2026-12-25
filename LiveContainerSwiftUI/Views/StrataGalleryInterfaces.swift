@@ -159,6 +159,7 @@ struct StrataGalleryScreen: View {
     }
     private func clock(_ font: Font = .headline) -> some View {
         HStack(spacing: 10) {
+            StrataRefreshBadge()
             Text(Date(), style: .time).monospacedDigit()
             Image(systemName: "wifi")
             Image(systemName: "battery.75percent")
@@ -330,6 +331,7 @@ struct StrataGalleryScreen: View {
             if let launchWithMetalHUD { list.append(Action(title: "Launch with Metal HUD", symbol: "gauge.with.dots.needle.67percent") { details = false; controller.stop(); launchWithMetalHUD(app) }) }
         }
         list.append(Action(title: favoriteKeys.contains(key) ? "Remove favorite" : "Add favorite", symbol: "star") { toggleFavorite(key) })
+        if StrataGameFolder.url(app) != nil { list.append(Action(title: StrataGameFolder.title, symbol: "folder") { details = false; StrataGameFolder.open(app) }) }
         list.append(Action(title: "App settings", symbol: "gearshape") { details = false; controller.stop(); manage(app) })
         list.append(Action(title: "Choose background", symbol: "photo") { details = false; controller.stop(); picking = ArtRequest(key: key, kind: .background, mode: "cinematic") })
         list.append(Action(title: style == .shelf ? "Choose poster" : "Choose cover", symbol: "rectangle.portrait") { details = false; controller.stop(); picking = style == .shelf ? ArtRequest(key: key, kind: .portrait, mode: "bigPicture") : ArtRequest(key: key, kind: .cover, mode: "switchboard") })

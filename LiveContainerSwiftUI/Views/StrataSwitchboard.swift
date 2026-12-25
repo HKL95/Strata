@@ -155,6 +155,7 @@ struct StrataSwitchboard: View {
                                             if let launchInGameMode { Button("Request Game Mode", systemImage: "gamecontroller.fill") { controller.stop(); launchInGameMode(app) } }
                                             if let launchWithMetalHUD { Button("Launch with Metal HUD", systemImage: "gauge.with.dots.needle.67percent") { controller.stop(); launchWithMetalHUD(app) } }
                                         }
+                                        if StrataGameFolder.url(app) != nil { Button(StrataGameFolder.title, systemImage: "folder") { StrataGameFolder.open(app) } }
                                         Button("App settings", systemImage: "gearshape") { controller.stop(); manage(app) }
                                         Button("Choose cover artwork", systemImage: "photo") { coverKey = key; choosingCover = true; controller.stop() }
                                         StrataArrangeMenus(app: app, visible: filtered, all: apps, categories: library.categories, current: library.assignments[key]) { value in update { $0.assignments[key] = value } }
@@ -166,6 +167,7 @@ struct StrataSwitchboard: View {
         HStack(spacing: 14) {
             Text("STRATA").font(.headline.weight(.semibold)).tracking(1.5)
             Spacer()
+            StrataRefreshBadge()
             Text(Date(), style: .time).font(.headline.monospacedDigit())
             Image(systemName: "wifi")
             Image(systemName: UIDevice.current.batteryState == .charging ? "battery.100percent.bolt" : "battery.75percent")

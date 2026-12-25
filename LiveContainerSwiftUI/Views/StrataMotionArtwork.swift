@@ -115,3 +115,23 @@ struct StrataArtworkPicker: UIViewControllerRepresentable {
         }
     }
 }
+
+/// Days left before the signing profile expires and Strata has to be refreshed.
+struct StrataRefreshBadge: View {
+    @State private var expiry = StrataRefreshExpiry.installedExpiry()
+    var body: some View {
+        if let expiry {
+            TimelineView(.periodic(from: Date(), by: 60)) { context in
+                let seconds = expiry.timeIntervalSince(context.date)
+                let days = Int(seconds / 86400)
+                let text = seconds <= 0 ? "Expired" : days >= 1 ? "\(days)d left" : "\(max(1, Int(seconds / 3600)))h left"
+                Label(text, systemImage: "arrow.triangle.2.circlepath")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(seconds <= 2 * 86400 ? Color.orange : .white.opacity(0.7))
+                    .lineLimit(1).fixedSize()
+                    .accessibilityLabel("Refresh: " + text)
+                    .accessibilityIdentifier("strata.refreshDays")
+            }
+        }
+    }
+}

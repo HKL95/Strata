@@ -270,15 +270,24 @@ struct LiveBoardConsoleScreen: View {
                 }.accessibilityIdentifier(index == 0 ? "console.library" : "console.favorites")
             }
             Spacer(minLength: 0)
-            if landscape { StrataStatusClock() }
+            if landscape { StrataRefreshBadge(); StrataStatusClock() }
             Button { openSearch() } label: { Image(systemName: "magnifyingglass").frame(width: 36, height: 36) }.accessibilityLabel("Search").accessibilityIdentifier("console.search")
             Button { controller.stop(); openManagement() } label: {
                 Image(systemName: "square.grid.2x2").frame(width: 36, height: 36)
                     .overlay(Circle().stroke(navigation.focus == .header && navigation.headerIndex == 2 ? .white : .clear, lineWidth: 2))
             }.accessibilityLabel("Manage apps").accessibilityIdentifier("console.manage")
+            Menu {
+                Button("Customize layout", systemImage: "slider.horizontal.3") { controller.stop(); layoutSettings = true }.accessibilityIdentifier("console.layout")
+                Button("JIT setup", systemImage: "bolt.fill") { controller.stop(); jitSetup = true }
+                Button("Categories & visibility", systemImage: "tag") { controller.stop(); managingCategories = true }.accessibilityIdentifier("console.categories.manage")
+            } label: {
+                Label("Layout", systemImage: "rectangle.3.group").font(.system(size: 13, weight: .semibold)).fixedSize()
+                    .padding(.horizontal, 8).frame(height: 36)
+                    .overlay(Capsule().stroke(navigation.focus == .header && navigation.headerIndex == 3 ? .white : .clear, lineWidth: 2))
+            }.accessibilityIdentifier("console.layoutMenu")
             Button { controller.stop(); NotificationCenter.default.post(name: .strataOpenSettings, object: nil) } label: {
                 Image(systemName: "gearshape").frame(width: 36, height: 36)
-                    .overlay(Circle().stroke(navigation.focus == .header && navigation.headerIndex == 3 ? .white : .clear, lineWidth: 2))
+                    .overlay(Circle().stroke(navigation.focus == .header && navigation.headerIndex == 4 ? .white : .clear, lineWidth: 2))
             }.accessibilityLabel("Settings").accessibilityIdentifier("console.settings")
         }.buttonStyle(.plain).frame(maxWidth: .infinity).frame(height: 40)
     }
@@ -304,9 +313,6 @@ struct LiveBoardConsoleScreen: View {
                     }
                 }
             }
-            Button { controller.stop(); layoutSettings = true } label: { Image(systemName: "slider.horizontal.3").frame(width: 32, height: 32) }.accessibilityLabel("Customize layout").accessibilityIdentifier("console.layout")
-            Button { controller.stop(); jitSetup = true } label: { Image(systemName: "bolt.fill").frame(width: 32, height: 32) }.accessibilityLabel("JIT setup")
-            Button { controller.stop(); managingCategories = true } label: { Image(systemName: "tag").overlay(alignment: .bottomTrailing) { Image(systemName: "plus.circle.fill").font(.system(size: 10)).offset(x: 5, y: 5) }.frame(width: 32, height: 32) }.accessibilityLabel("Categories and hidden apps").accessibilityIdentifier("console.categories.manage")
         }.buttonStyle(.plain).frame(height: 28)
     }
     private var categoryManager: some View {
@@ -356,6 +362,7 @@ struct LiveBoardConsoleScreen: View {
                         .id(liveBoardAppKey(app))
                         .strataReorderable(liveBoardAppKey(app), all: apps)
                         .contextMenu {
+                            if StrataGameFolder.url(app) != nil { Button(StrataGameFolder.title, systemImage: "folder") { StrataGameFolder.open(app) } }
                             if !(app.appInfo is StrataPhoneAppInfo) { Button("Request Game Mode", systemImage: "gamecontroller.fill") { navigation.selectedIndex = index; activate(app, gameMode: true) } }
                             if !(app.appInfo is StrataPhoneAppInfo) {
                             Button("Launch with JIT", systemImage: "bolt.fill") { navigation.selectedIndex = index; activate(app, forceJIT: true) }
@@ -516,11 +523,11 @@ struct LiveBoardConsoleScreen: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         VStack(spacing: 4) {
-                            ForEach((0..<11).filter { (bigPicture || $0 != 6) && (!(app.appInfo is StrataPhoneAppInfo) || ($0 != 8 && $0 != 10)) }, id: \.self) { index in
+                            ForEach(detailIndices(app), id: \.self) { index in
                                 Button { detailAction(index, app: app) } label: {
                                     HStack(spacing: 10) {
-                                        Image(systemName: ["play.fill", "gearshape", "photo", "rectangle", "star", "arrow.counterclockwise", "rectangle.portrait", "eye.slash", "bolt.fill", "pencil", "gamecontroller.fill"][index]).frame(width: 24)
-                                        Text(["Launch", "App settings", "Choose landscape cover", "Choose background", favoriteKeys.contains(liveBoardAppKey(app)) ? "Remove favorite" : "Add favorite", "Reset artwork", "Choose portrait cover", "Hide in this mode", "Launch with JIT", "Rename / change app icon", "Request Game Mode"][index]).font(.system(size: 15))
+                                        Image(systemName: ["play.fill", "gearshape", "photo", "rectangle", "star", "arrow.counterclockwise", "rectangle.portrait", "eye.slash", "bolt.fill", "pencil", "gamecontroller.fill", "folder"][index]).frame(width: 24)
+                                        Text(["Launch", "App settings", "Choose landscape cover", "Choose background", favoriteKeys.contains(liveBoardAppKey(app)) ? "Remove favorite" : "Add favorite", "Reset artwork", "Choose portrait cover", "Hide in this mode", "Launch with JIT", "Rename / change app icon", "Request Game Mode", StrataGameFolder.title][index]).font(.system(size: 15))
                                         Spacer(minLength: 0)
                                     }.padding(10).frame(minHeight: 40).background(detailsIndex == index ? .white.opacity(0.17) : .clear, in: RoundedRectangle(cornerRadius: 10))
                                 }.buttonStyle(.plain).id(index).accessibilityIdentifier("console.option.\(index)")
@@ -576,6 +583,7 @@ struct LiveBoardConsoleScreen: View {
             picker = ArtworkRequest(key: liveBoardAppKey(app), kind: index == 2 ? .cover : (index == 6 ? .portrait : .background))
         case 8: details = false; activate(app, forceJIT: true)
         case 10: details = false; activate(app, gameMode: true)
+        case 11: details = false; StrataGameFolder.open(app)
         case 9: details = false; controller.stop(); appearanceApp = LiveBoardAppearanceSelection(app: app)
         case 4: favorite(app)
         case 7: updateLibrary { $0.hidden.insert(liveBoardAppKey(app)) }; details = false
@@ -585,6 +593,19 @@ struct LiveBoardConsoleScreen: View {
             artwork.remove(for: liveBoardAppKey(app), kind: .portrait, mode: mode)
         default: break
         }
+    }
+    /// Options shown for this app, in on-screen order.
+    private func detailIndices(_ app: LCAppModel) -> [Int] {
+        let phone = app.appInfo is StrataPhoneAppInfo
+        return [0, 11, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].filter {
+            ($0 != 11 || StrataGameFolder.url(app) != nil) && (bigPicture || $0 != 6) && (!phone || ($0 != 8 && $0 != 10))
+        }
+    }
+    private func stepDetails(_ delta: Int) {
+        guard let app = selected else { return }
+        let list = detailIndices(app)
+        let position = (list.firstIndex(of: detailsIndex) ?? 0) + delta
+        detailsIndex = list[min(list.count - 1, max(0, position))]
     }
     private func activate(_ app: LCAppModel, forceJIT: Bool = false, gameMode: Bool = false) {
         guard !launching, !movingLaunchButton else { return }
@@ -610,8 +631,8 @@ struct LiveBoardConsoleScreen: View {
         guard !launching, !movingLaunchButton else { return }
         if details {
             switch command {
-            case .up: detailsIndex = max(0, detailsIndex - 1); if !bigPicture && detailsIndex == 6 { detailsIndex = 5 }
-            case .down: detailsIndex = min(10, detailsIndex + 1); if !bigPicture && detailsIndex == 6 { detailsIndex = 7 }
+            case .up: stepDetails(-1)
+            case .down: stepDetails(1)
             case .confirm: if let app = selected { detailAction(detailsIndex, app: app) }
             case .back, .details: details = false
             default: break
@@ -625,6 +646,7 @@ struct LiveBoardConsoleScreen: View {
                 case 0: favoritesOnly = false
                 case 1: favoritesOnly = true
                 case 2: controller.stop(); openManagement()
+                case 3: controller.stop(); layoutSettings = true
                 default: controller.stop(); NotificationCenter.default.post(name: .strataOpenSettings, object: nil)
                 }
             } else if navigation.focus == .details { showDetails() }
