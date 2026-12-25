@@ -40,9 +40,12 @@ import UIKit
         restore()
         external = nil
     }
-    /// Only Strata's own screens belong on the external display. Call before opening anything else.
+    /// Whether apps and games opened from Strata use the external display too.
+    private var appsFollow: Bool { LCUtils.appGroupUserDefault.bool(forKey: Self.appsKey) }
+
+    /// Unless apps follow too, only Strata's own screens belong there. Call before opening anything else.
     func yieldToApp() {
-        guard external != nil else { return }
+        guard external != nil, !appsFollow else { return }
         appRequested = Date()
         restore()
     }
@@ -69,7 +72,7 @@ import UIKit
     }
     private func follow() {
         if !enabled || keepOnPhone { restore(); return }
-        if appOnScreen { appRequested = nil; restore(); return }
+        if !appsFollow && appOnScreen { appRequested = nil; restore(); return }
         // Give an app that was just requested time to appear before taking the display back.
         if let requested = appRequested, Date().timeIntervalSince(requested) < 8 { return }
         appRequested = nil

@@ -134,8 +134,8 @@ struct StrataSettingsApp: View {
         }
         Section {
             Toggle(isOn: Binding(get: { externalDisplay }, set: { externalDisplay = $0; StrataExternalDisplay.shared.settingChanged() })) { row("Strata on external display", symbol: "tv", tint: .blue) }
-            Toggle(isOn: $externalApps) { row("Apps on external display", symbol: "display", tint: .purple) }
-        } header: { Text("External Display") } footer: { Text("Only Strata's own screens move to the external display. Apps and games you open stay on the iPhone and mirror as usual. Apps on external display is experimental, off by default, and needs a game controller.\n\n" + StrataExternalDisplay.shared.status) }
+            Toggle(isOn: Binding(get: { externalApps }, set: { externalApps = $0; StrataExternalDisplay.shared.settingChanged() })) { row("Apps on external display", symbol: "display", tint: .purple) }
+        } header: { Text("External Display") } footer: { Text("With Apps on external display off, only Strata's own screens move there; apps and games stay on the iPhone and are mirrored. Turn it on to fill the external display with them too (experimental, use a game controller).\n\n" + StrataExternalDisplay.shared.status) }
         Section("Apps") {
             actionRow("Manage Apps", symbol: "square.stack.3d.up", tint: .blue, id: "settings.manage") { openManagement() }
             link("iphone"); link("extensions"); link("sources"); link("tweaks")
