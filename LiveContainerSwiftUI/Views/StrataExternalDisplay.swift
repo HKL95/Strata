@@ -18,10 +18,16 @@ import UIKit
 
     /// Strata's own window. A window on the external display is never key, so don't rely on that alone.
     static var appWindow: UIWindow? {
-        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }
-            .filter { !$0.isHidden && $0.windowLevel == .normal && $0.rootViewController != nil
-                && $0.accessibilityIdentifier != "strata.externalCover" }
-        return windows.first { $0.isKeyWindow } ?? windows.first
+        var fallback: UIWindow?
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            for window: UIWindow in scene.windows {
+                if window.isHidden || window.windowLevel != UIWindow.Level.normal || window.rootViewController == nil { continue }
+                if window.accessibilityIdentifier == "strata.externalCover" { continue }
+                if window.isKeyWindow { return window }
+                if fallback == nil { fallback = window }
+            }
+        }
+        return fallback
     }
 
     private var enabled: Bool { LCUtils.appGroupUserDefault.object(forKey: Self.key) as? Bool ?? true }
