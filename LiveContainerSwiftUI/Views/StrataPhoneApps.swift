@@ -203,6 +203,7 @@ private struct StrataPhoneAppEditor: View {
             }
             if let error { Text(error).foregroundStyle(.red) }
         }.navigationTitle(entry.name.isEmpty ? "Add iPhone App" : entry.name)
+        .onAppear { if entry.bundleIdentifier != nil && entry.target.isEmpty { entry.shortcut = true } }
         .sheet(isPresented: $choosingImage) { LiveBoardWallpaperPicker { image in self.image = image; choosingImage = false } }
     }
 }
