@@ -27,6 +27,7 @@ struct StrataSettingsApp: View {
     @AppStorage(LiveBoardSharedCategories.enabledKey, store: LCUtils.appGroupUserDefault) private var universalCategories = true
     @AppStorage("LiveBoardConsoleSounds", store: LCUtils.appGroupUserDefault) private var sounds = true
     @AppStorage(StrataExternalDisplay.key, store: LCUtils.appGroupUserDefault) private var externalDisplay = true
+    @AppStorage(StrataExternalDisplay.largeKey, store: LCUtils.appGroupUserDefault) private var externalLarge = false
     @AppStorage("StrataResumeAfterSystemClose", store: LCUtils.appGroupUserDefault) private var resumeAfterSystemClose = false
     @AppStorage("StrataKeepGuestAlive", store: LCUtils.appGroupUserDefault) private var keepGuestAlive = false
     @AppStorage("StrataSeamlessSwitching", store: LCUtils.appGroupUserDefault) private var seamlessSwitching = true
@@ -133,6 +134,7 @@ struct StrataSettingsApp: View {
         }
         Section {
             Toggle(isOn: Binding(get: { externalDisplay }, set: { externalDisplay = $0; StrataExternalDisplay.shared.settingChanged() })) { row("Strata on external display", symbol: "tv", tint: .blue) }
+            Toggle(isOn: Binding(get: { externalLarge }, set: { externalLarge = $0; StrataExternalDisplay.shared.settingChanged() })) { row("Larger interface (softer picture)", symbol: "textformat.size", tint: .purple) }
         } header: { Text("External Display") } footer: { Text("Only Strata's own screens move to the external display. Apps and games you open are left as they are.\n\n" + StrataExternalDisplay.shared.status) }
         Section("Apps") {
             actionRow("Manage Apps", symbol: "square.stack.3d.up", tint: .blue, id: "settings.manage") { openManagement() }

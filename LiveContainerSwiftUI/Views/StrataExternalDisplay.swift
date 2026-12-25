@@ -6,6 +6,8 @@ import UIKit
 @MainActor final class StrataExternalDisplay {
     static let shared = StrataExternalDisplay()
     static let key = "StrataExternalDisplay"
+    /// Bigger controls on the TV at the cost of sharpness.
+    static let largeKey = "StrataExternalDisplayLarge"
 
     private weak var external: UIWindowScene?
     private var remote: UIWindow?
@@ -14,6 +16,7 @@ import UIKit
     /// Set by "Show on iPhone" until the display is reconnected or the setting changes.
     private var keepOnPhone = false
     private var appRequested: Date?
+    private var fittedSize = CGSize.zero
 
     /// Strata's own window. A window on the external display is never key, so don't rely on that alone.
     static var appWindow: UIWindow? {
@@ -63,7 +66,11 @@ import UIKit
         restore()
     }
     func showOnPhone() { keepOnPhone = true; restore() }
-    func settingChanged() { keepOnPhone = false; follow() }
+    func settingChanged() {
+        keepOnPhone = false
+        if let external { moved.forEach { fit($0.window, to: external) } }
+        follow()
+    }
 
     /// Apps opened inside Strata are drawn in Strata's window, so it stays on the iPhone while one shows.
     private var appOnScreen: Bool {
@@ -90,6 +97,8 @@ import UIKit
         if let requested = appRequested, Date().timeIntervalSince(requested) < 8 { return }
         appRequested = nil
         refresh()
+        // The display's size can change after the window is attached.
+        if let external, external.coordinateSpace.bounds.size != fittedSize { moved.forEach { fit($0.window, to: external) } }
     }
     /// Applies the current setting. Retries while the iPhone window is still being created.
     func refresh(retries: Int = 0) {
@@ -104,6 +113,12 @@ import UIKit
             }
             return
         }
+        // Use the display's highest resolution. Apple requires the mode to be set before a window is attached.
+        let screen = external.screen
+        if let best = screen.availableModes.max(by: { $0.size.width * $0.size.height < $1.size.width * $1.size.height }),
+           best != screen.currentMode {
+            screen.currentMode = best
+        }
         for window in windows {
             moved.append((window, phone, window.frame))
             window.windowScene = external
@@ -116,18 +131,22 @@ import UIKit
         remote = black
         UIApplication.shared.isIdleTimerDisabled = true
     }
-    /// Lays the window out at a phone-like point size with the external screen's aspect ratio, then scales it up.
+    /// Draws at the display's own size, which is sharp. "Larger interface" lays out smaller and stretches it.
     private func fit(_ window: UIWindow, to scene: UIWindowScene) {
         scene.screen.overscanCompensation = .none
         let target = scene.coordinateSpace.bounds
+        fittedSize = target.size
         let height: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 810 : 430
-        let scale = max(1, target.height / height)
+        let large = LCUtils.appGroupUserDefault.bool(forKey: Self.largeKey)
+        let scale = large ? max(1, target.height / height) : 1
         window.transform = .identity
         window.bounds = CGRect(x: 0, y: 0, width: target.width / scale, height: target.height / scale)
         window.center = CGPoint(x: target.midX, y: target.midY)
         window.transform = CGAffineTransform(scaleX: scale, y: scale)
-        // Render at the external screen's real resolution rather than upscaling.
-        if #available(iOS 17.0, *) { window.traitOverrides.displayScale = scene.screen.scale * scale }
+        if #available(iOS 17.0, *) {
+            if large { window.traitOverrides.displayScale = scene.screen.scale * scale }
+            else { window.traitOverrides.remove(UITraitDisplayScale.self) }
+        }
     }
     func restore() {
         for item in moved {
