@@ -281,9 +281,11 @@ class AppInfoProvider {
     }
 
     public var keyWindow: UIWindow? {
-        // With an external display there are several scenes; skip the black cover left on the iPhone.
-        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }
-            .first { $0.accessibilityIdentifier != "strata.externalCover" }
+        // With an external display there are several scenes, and its window is never key.
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }
+            .filter { !$0.isHidden && $0.windowLevel == .normal && $0.rootViewController != nil
+                && $0.accessibilityIdentifier != "strata.externalCover" }
+        return windows.first { $0.isKeyWindow } ?? windows.first
     }
 
     public var safeAreaInsets: UIEdgeInsets {

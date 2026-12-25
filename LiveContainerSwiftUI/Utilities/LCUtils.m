@@ -228,8 +228,12 @@
         UIViewController *rootVC = nil;
         for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
             if (![scene isKindOfClass:UIWindowScene.class]) continue;
-            UIWindow *window = ((UIWindowScene *)scene).keyWindow;
-            if (window && ![window.accessibilityIdentifier isEqualToString:@"strata.externalCover"]) rootVC = window.rootViewController;
+            for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+                if (window.hidden || window.windowLevel != UIWindowLevelNormal || !window.rootViewController
+                    || [window.accessibilityIdentifier isEqualToString:@"strata.externalCover"]) continue;
+                // A window on the external display is never key, so any visible one will do.
+                if (!rootVC || window.isKeyWindow) rootVC = window.rootViewController;
+            }
         }
         DecoratedAppSceneViewController *launcherView = [[DecoratedAppSceneViewController alloc] initWindowName:displayName bundleId:bundleId dataUUID:dataUUID rootVC:rootVC fullScreen:fullScreen jitToken:waitForJIT ? NSUUID.UUID.UUIDString : nil];
         if (fullScreen) {

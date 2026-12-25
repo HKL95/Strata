@@ -16,6 +16,14 @@ import UIKit
     private var keepOnPhone = false
     private var appRequested: Date?
 
+    /// Strata's own window. A window on the external display is never key, so don't rely on that alone.
+    static var appWindow: UIWindow? {
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }
+            .filter { !$0.isHidden && $0.windowLevel == .normal && $0.rootViewController != nil
+                && $0.accessibilityIdentifier != "strata.externalCover" }
+        return windows.first { $0.isKeyWindow } ?? windows.first
+    }
+
     private var enabled: Bool { LCUtils.appGroupUserDefault.object(forKey: Self.key) as? Bool ?? true }
 
     /// Shown in Settings, to tell "no display" apart from "iOS is only mirroring".

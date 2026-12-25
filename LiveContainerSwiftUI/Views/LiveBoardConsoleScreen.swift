@@ -632,6 +632,8 @@ struct LiveBoardConsoleScreen: View {
             // Do not reclaim the gamepad after a guest starts in-process.
             // Scene reactivation or an explicit touch resumes launcher input after a canceled launch.
             launchReturned = true
+            // An iPhone app opens outside Strata, so there is no in-process guest to stay out of the way of.
+            if app.appInfo is StrataPhoneAppInfo && !StrataWebGame.isOpen { launchReturned = false; bindController() }
         }
     }
     private func bindController() {

@@ -10,8 +10,7 @@ import WebKit
 
     static func open(_ url: URL) throws {
         StrataExternalDisplay.shared.yieldToApp()
-        let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            .flatMap { $0.windows }.first { $0.isKeyWindow }
+        let window = StrataExternalDisplay.appWindow
         var top = window?.rootViewController
         while let next = top?.presentedViewController, !next.isBeingDismissed { top = next }
         guard let top, !isOpen else { throw "Close the current window before opening this game." }
@@ -34,7 +33,7 @@ import WebKit
 
 private final class StrataWebGameController: UIViewController, WKNavigationDelegate, WKUIDelegate {
     private let url: URL
-    private let closed: () -> Void
+    private var closed: (() -> Void)?
     private var web: WKWebView!
 
     init(url: URL, closed: @escaping () -> Void) {
@@ -88,7 +87,8 @@ private final class StrataWebGameController: UIViewController, WKNavigationDeleg
     override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); UIApplication.shared.isIdleTimerDisabled = true }
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
-        guard isBeingDismissed else { return }
+        guard isBeingDismissed || presentingViewController == nil, let closed else { return }
+        self.closed = nil
         UIApplication.shared.isIdleTimerDisabled = false
         web.stopLoading()
         web.load(URLRequest(url: URL(string: "about:blank")!))

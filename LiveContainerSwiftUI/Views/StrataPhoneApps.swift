@@ -52,7 +52,8 @@ class StrataPhoneAppInfo: LCAppInfo {
     }
     static func invalidateIcons() { iconCache.removeAllObjects(); catalogCache = nil }
     nonisolated private static func letterTile(_ name: String) -> UIImage {
-        let hue = CGFloat(abs(name.hashValue % 360)) / 360
+        // Not hashValue: it changes on every launch.
+        let hue = CGFloat(name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) % 360 }) / 360
         let format = UIGraphicsImageRendererFormat(); format.scale = 1
         return UIGraphicsImageRenderer(size: CGSize(width: 180, height: 180), format: format).image { context in
             let colors = [UIColor(hue: hue, saturation: 0.55, brightness: 0.85, alpha: 1).cgColor, UIColor(hue: hue, saturation: 0.7, brightness: 0.55, alpha: 1).cgColor] as CFArray
