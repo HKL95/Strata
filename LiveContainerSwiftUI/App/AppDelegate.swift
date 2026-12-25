@@ -17,6 +17,7 @@ import AVFoundation
         // Strata's own screens only make short cues and muted video, so they never take over other audio.
         try? AVAudioSession.sharedInstance().setCategory(.ambient)
         StrataAutoRefresh.shared.register()
+        Task { @MainActor in StrataExternalDisplay.shared.start() }
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
             Task { @MainActor in StrataAutoRefresh.shared.checkDue() }
         }
