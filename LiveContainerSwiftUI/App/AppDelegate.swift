@@ -17,11 +17,6 @@ import AVFoundation
         // Strata's own screens only make short cues and muted video, so they never take over other audio.
         try? AVAudioSession.sharedInstance().setCategory(.ambient)
         StrataAutoRefresh.shared.register()
-        // Catch the external display even if iOS connects its scene without asking for our delegate.
-        NotificationCenter.default.addObserver(forName: UIScene.willConnectNotification, object: nil, queue: .main) { note in
-            guard let scene = note.object as? UIWindowScene, scene.session.role.rawValue.contains("ExternalDisplay") else { return }
-            Task { @MainActor in StrataExternalDisplay.shared.connect(scene) }
-        }
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
             Task { @MainActor in StrataAutoRefresh.shared.checkDue() }
         }
@@ -55,10 +50,8 @@ import AVFoundation
     }
     
     func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
-        // External displays are non-interactive scenes with their own delegate, declared in Info.plist.
-        let external = connectingSceneSession.role.rawValue.contains("ExternalDisplay")
-        let configuration = UISceneConfiguration(name: external ? "External Display" : nil, sessionRole: connectingSceneSession.role)
-        configuration.delegateClass = external ? StrataExternalSceneDelegate.self : SceneDelegate.self
+        let configuration = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
+        configuration.delegateClass = SceneDelegate.self
         return configuration
     }
     

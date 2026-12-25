@@ -224,17 +224,7 @@
             }
         }
         
-        // An external display adds a scene with no window, so don't take just any scene.
-        UIViewController *rootVC = nil;
-        for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
-            if (![scene isKindOfClass:UIWindowScene.class]) continue;
-            for (UIWindow *window in ((UIWindowScene *)scene).windows) {
-                if (window.hidden || window.windowLevel != UIWindowLevelNormal || !window.rootViewController
-                    || [window.accessibilityIdentifier isEqualToString:@"strata.externalCover"]) continue;
-                // A window on the external display is never key, so any visible one will do.
-                if (!rootVC || window.isKeyWindow) rootVC = window.rootViewController;
-            }
-        }
+        UIViewController *rootVC = ((UIWindowScene *)UIApplication.sharedApplication.connectedScenes.anyObject).keyWindow.rootViewController;
         DecoratedAppSceneViewController *launcherView = [[DecoratedAppSceneViewController alloc] initWindowName:displayName bundleId:bundleId dataUUID:dataUUID rootVC:rootVC fullScreen:fullScreen jitToken:waitForJIT ? NSUUID.UUID.UUIDString : nil];
         if (fullScreen) {
             MultitaskDockManager.shared.isCollapsed = YES;

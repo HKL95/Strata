@@ -9,8 +9,8 @@ import WebKit
     static func isWebAddress(_ url: URL) -> Bool { ["http", "https"].contains(url.scheme?.lowercased() ?? "") }
 
     static func open(_ url: URL) throws {
-        StrataExternalDisplay.shared.yieldToApp()
-        let window = StrataExternalDisplay.appWindow
+        let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }.first { $0.isKeyWindow }
         var top = window?.rootViewController
         while let next = top?.presentedViewController, !next.isBeingDismissed { top = next }
         guard let top, !isOpen else { throw "Close the current window before opening this game." }

@@ -224,7 +224,6 @@ class LCAppModel: ObservableObject, Hashable {
     
     // You should let LCAppModel.runApp to decide whether to run in multitask mode, but you may override the multitask parameter if necessary
     func runApp(multitask: Bool? = nil, containerFolderName : String? = nil, bundleIdOverride : String? = nil, urlStr : String? = nil, forceJIT: Bool? = nil) async throws{
-        await MainActor.run { StrataExternalDisplay.shared.yieldToApp() }
         if let shortcut = appInfo as? StrataPhoneAppInfo {
             try await StrataPhoneApps.shared.open(shortcut.entryID)
             return
