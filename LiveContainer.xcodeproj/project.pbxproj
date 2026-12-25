@@ -225,7 +225,6 @@
 				BackgroundTasks.m,
 				DocumentPicker.m,
 				Notification.m,
-				StrataExternalApps.m,
 				TweakLoader.m,
 				"UIKit+GuestHooks.m",
 			);

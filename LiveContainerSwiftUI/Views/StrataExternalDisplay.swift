@@ -6,7 +6,6 @@ import UIKit
 @MainActor final class StrataExternalDisplay {
     static let shared = StrataExternalDisplay()
     static let key = "StrataExternalDisplay"
-    static let appsKey = "StrataExternalApps"
 
     private weak var external: UIWindowScene?
     private var remote: UIWindow?
@@ -34,9 +33,12 @@ import UIKit
 
     /// Shown in Settings, to tell "no display" apart from "iOS is only mirroring".
     var status: String {
-        if !moved.isEmpty { return "Status: showing on the external display." }
-        if external != nil { return "Status: display ready, not in use." }
-        return UIScreen.screens.count > 1 ? "Status: display detected, but iOS is only mirroring it." : "Status: no external display."
+        let state: String
+        if !moved.isEmpty { state = "showing on the external display" }
+        else if external != nil { state = "display ready, not in use" }
+        else if UIScreen.screens.count > 1 { state = "display detected, but iOS is only mirroring it" }
+        else { state = "no external display" }
+        return "Status: \(state). iOS \(UIDevice.current.systemVersion)."
     }
 
     func connect(_ scene: UIWindowScene) {
@@ -54,12 +56,9 @@ import UIKit
         restore()
         external = nil
     }
-    /// Whether apps and games opened from Strata use the external display too.
-    private var appsFollow: Bool { LCUtils.appGroupUserDefault.bool(forKey: Self.appsKey) }
-
-    /// Unless apps follow too, only Strata's own screens belong there. Call before opening anything else.
+    /// Only Strata's own screens belong on the external display. Call before opening anything else.
     func yieldToApp() {
-        guard external != nil, !appsFollow else { return }
+        guard external != nil else { return }
         appRequested = Date()
         restore()
     }
@@ -86,7 +85,7 @@ import UIKit
     }
     private func follow() {
         if !enabled || keepOnPhone { restore(); return }
-        if !appsFollow && appOnScreen { appRequested = nil; restore(); return }
+        if appOnScreen { appRequested = nil; restore(); return }
         // Give an app that was just requested time to appear before taking the display back.
         if let requested = appRequested, Date().timeIntervalSince(requested) < 8 { return }
         appRequested = nil
@@ -147,7 +146,8 @@ import UIKit
     }
 }
 
-final class StrataExternalSceneDelegate: NSObject, UIWindowSceneDelegate {
+/// Named in Info.plist, so the Objective-C name must not change.
+@objc(StrataExternalSceneDelegate) final class StrataExternalSceneDelegate: NSObject, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         if let scene = scene as? UIWindowScene { StrataExternalDisplay.shared.connect(scene) }
     }
