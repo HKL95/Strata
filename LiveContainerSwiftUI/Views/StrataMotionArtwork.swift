@@ -59,11 +59,21 @@ struct StrataGIFView: UIViewRepresentable {
         guard context.coordinator.url != url else { return }
         context.coordinator.url = url
         let source = url, pixels = maxPixels
+        let modified = (try? source.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        let cacheKey = "\(source.path)|\(pixels)|\(modified?.timeIntervalSince1970 ?? 0)" as NSString
+        if let cached = Self.cache.object(forKey: cacheKey) { view.image = cached; return }
+        view.image = nil
         DispatchQueue.global(qos: .userInitiated).async { [weak view] in
-            let animation = Self.decode(source, maxPixels: pixels)
+            guard let animation = Self.decode(source, maxPixels: pixels) else { return }
+            let frames = animation.images ?? [animation]
+            let cost = frames.reduce(0) { $0 + ($1.cgImage.map { $0.bytesPerRow * $0.height } ?? 0) }
+            Self.cache.setObject(animation, forKey: cacheKey, cost: cost)
             DispatchQueue.main.async { view?.image = animation }
         }
     }
+    private static let cache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>(); cache.totalCostLimit = 48 * 1024 * 1024; return cache
+    }()
     /// Downsampled frames, capped so a long GIF cannot exhaust memory.
     static func decode(_ url: URL, maxPixels: Int) -> UIImage? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
@@ -116,9 +126,12 @@ struct StrataArtworkPicker: UIViewControllerRepresentable {
     }
 }
 
+/// Read from disk once; reading it on every redraw made navigation stutter.
+private var cachedExpiry = StrataRefreshExpiry.installedExpiry()
+
 /// Days left before the signing profile expires and Strata has to be refreshed.
 struct StrataRefreshBadge: View {
-    @State private var expiry = StrataRefreshExpiry.installedExpiry()
+    @State private var expiry = cachedExpiry
     var body: some View {
         if let expiry {
             TimelineView(.periodic(from: Date(), by: 60)) { context in
@@ -131,6 +144,9 @@ struct StrataRefreshBadge: View {
                     .lineLimit(1).fixedSize()
                     .accessibilityLabel("Refresh: " + text)
                     .accessibilityIdentifier("strata.refreshDays")
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                cachedExpiry = StrataRefreshExpiry.installedExpiry(); expiry = cachedExpiry
             }
         }
     }

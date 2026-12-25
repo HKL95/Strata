@@ -120,7 +120,7 @@ struct StrataSwitchboard: View {
     }
     private func gameTile(_ app: LCAppModel, size tile: CGFloat) -> some View {
         let key = liveBoardAppKey(app)
-        let isSelected = key == liveBoardAppKey(selected ?? app)
+        let isSelected = key == selectedKey
         let radius = tile * 0.035
         return Button {
                                         if selectedKey == key { activate(app) } else { selectedKey = key }

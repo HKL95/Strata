@@ -264,7 +264,7 @@ struct StrataGalleryScreen: View {
             ScrollView(.vertical, showsIndicators: false) {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(width), spacing: spacing), count: Self.gridColumnCount), alignment: .center, spacing: spacing + 4) {
                     ForEach(filtered, id: \.self) { app in
-                        tileButton(app) { cell(app, liveBoardAppKey(app) == liveBoardAppKey(selected ?? app)) }
+                        tileButton(app) { cell(app, liveBoardAppKey(app) == selectedKey) }
                     }
                 }
                 .padding(.vertical, 16)

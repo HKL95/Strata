@@ -46,6 +46,7 @@ struct LiveBoardConsoleScreen: View {
         if let data = try? JSONEncoder().encode(all), let text = String(data: data, encoding: .utf8) { modeLibraries = text }
     }
     @State private var navigation = LiveBoardConsoleNavigation()
+    @State private var motionKey: String?
     @State private var favoritesOnly = false
     @State private var details = false
     @State private var detailsIndex = 0
@@ -232,7 +233,7 @@ struct LiveBoardConsoleScreen: View {
             // straight to the new image, so there is never a frame without a background.
             LiveBoardCrossfadeImage(image: backdropTop?.image, id: backdropTop?.id ?? "", animated: !reduceMotion)
                 .frame(width: size.width, height: size.height)
-            if let app = selected, !reduceMotion, !launching, let url = artwork.motionURL(for: liveBoardAppKey(app), kind: .background, mode: mode) {
+            if let app = selected, motionKey == liveBoardAppKey(app), !reduceMotion, !launching, let url = artwork.motionURL(for: liveBoardAppKey(app), kind: .background, mode: mode) {
                 StrataMotionView(url: url, playing: scenePhase == .active && consoleVisible, maxPixels: 960)
                     .frame(width: size.width, height: size.height).id(url)
             }
@@ -277,14 +278,14 @@ struct LiveBoardConsoleScreen: View {
                     .overlay(Circle().stroke(navigation.focus == .header && navigation.headerIndex == 2 ? .white : .clear, lineWidth: 2))
             }.accessibilityLabel("Manage apps").accessibilityIdentifier("console.manage")
             Menu {
+                Button("Choose Interface", systemImage: "square.grid.3x3.fill") { controller.stop(); openInterface() }.accessibilityIdentifier("console.interface")
                 Button("Customize layout", systemImage: "slider.horizontal.3") { controller.stop(); layoutSettings = true }.accessibilityIdentifier("console.layout")
                 Button("JIT setup", systemImage: "bolt.fill") { controller.stop(); jitSetup = true }
                 Button("Categories & visibility", systemImage: "tag") { controller.stop(); managingCategories = true }.accessibilityIdentifier("console.categories.manage")
             } label: {
-                Label("Layout", systemImage: "rectangle.3.group").font(.system(size: 13, weight: .semibold)).fixedSize()
-                    .padding(.horizontal, 8).frame(height: 36)
-                    .overlay(Capsule().stroke(navigation.focus == .header && navigation.headerIndex == 3 ? .white : .clear, lineWidth: 2))
-            }.accessibilityIdentifier("console.layoutMenu")
+                Image(systemName: "rectangle.3.group").frame(width: 36, height: 36)
+                    .overlay(Circle().stroke(navigation.focus == .header && navigation.headerIndex == 3 ? .white : .clear, lineWidth: 2))
+            }.accessibilityLabel("Layout").accessibilityIdentifier("console.layoutMenu")
             Button { controller.stop(); NotificationCenter.default.post(name: .strataOpenSettings, object: nil) } label: {
                 Image(systemName: "gearshape").frame(width: 36, height: 36)
                     .overlay(Circle().stroke(navigation.focus == .header && navigation.headerIndex == 4 ? .white : .clear, lineWidth: 2))
@@ -348,11 +349,15 @@ struct LiveBoardConsoleScreen: View {
         favoritesOnly = index == 1; activeCategory = index >= 2 ? sections[index] : nil; navigation.selectedIndex = 0
     }
     private func carousel(landscape: Bool, scale: CGFloat) -> some View {
-        ScrollViewReader { proxy in
+        // Filtering and decoding once here keeps each redraw linear in the number of apps.
+        let list = visibleApps
+        let current = list.indices.contains(navigation.selectedIndex) ? list[navigation.selectedIndex] : list.first
+        let state = library
+        return ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: bigPicture ? 14 : 12) {
-                    ForEach(Array(visibleApps.enumerated()), id: \.element) { index, app in
-                        let focused = selected == app
+                LazyHStack(alignment: .top, spacing: bigPicture ? 14 : 12) {
+                    ForEach(Array(list.enumerated()), id: \.element) { index, app in
+                        let focused = current == app
                         Button {
                             navigation.selectedIndex = index; navigation.focus = .rail
                         } label: {
@@ -370,7 +375,7 @@ struct LiveBoardConsoleScreen: View {
                             if let launchWithMetalHUD { Button("Launch with Metal HUD", systemImage: "gauge.with.dots.needle.67percent") { Task { await launchWithMetalHUD(app) } } }
                             }
                             Button(app.strataSwitcherPinned ? "Unpin from app switcher" : "Pin to app switcher", systemImage: "pin") { app.strataSwitcherPinned.toggle() }
-                            StrataArrangeMenus(app: app, visible: visibleApps, all: apps, categories: library.categories, current: library.assignments[liveBoardAppKey(app)]) { value in updateLibrary { $0.assignments[liveBoardAppKey(app)] = value } }
+                            StrataArrangeMenus(app: app, visible: list, all: apps, categories: state.categories, current: state.assignments[liveBoardAppKey(app)]) { value in updateLibrary { $0.assignments[liveBoardAppKey(app)] = value } }
                             Button("App options", systemImage: "ellipsis") { navigation.selectedIndex = index; showDetails() }
                         }
                         .accessibilityLabel(appCustomization.name(app))
@@ -381,13 +386,17 @@ struct LiveBoardConsoleScreen: View {
                 }.padding(5)
             }
             .frame(height: (bigPicture ? (landscape ? 126 : 196) : (landscape ? 116 : 142)) * scale)
-            .task(id: selected.map(liveBoardAppKey)) {
-                guard let app = selected else { return }
+            .task(id: current.map(liveBoardAppKey)) {
+                guard let app = current else { return }
                 prefetchArtwork(around: min(navigation.selectedIndex, visibleApps.count - 1))
                 // Let the newly selected cover's width settle before calculating its scroll position.
                 try? await Task.sleep(nanoseconds: 20_000_000)
                 guard !Task.isCancelled else { return }
                 withAnimation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.88)) { proxy.scrollTo(liveBoardAppKey(app), anchor: .center) }
+                // Animated artwork waits until the selection settles, so fast browsing never decodes it.
+                try? await Task.sleep(nanoseconds: 450_000_000)
+                guard !Task.isCancelled else { return }
+                motionKey = liveBoardAppKey(app)
             }
             .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.018), .init(color: .black, location: 0.982), .init(color: .clear, location: 1)], startPoint: .leading, endPoint: .trailing))
             .accessibilityIdentifier("console.rail")
@@ -410,7 +419,7 @@ struct LiveBoardConsoleScreen: View {
                 LiveBoardIconImage(app: app, dark: darkIcons).frame(width: bigPicture ? h * 0.65 : h, height: bigPicture ? h * 0.65 : h)
             }
             // Only the selected tile animates, to keep scrolling smooth.
-            if selected, !reduceMotion, !launching, let url = artwork.motionURL(for: key, kind: primary, mode: mode) {
+            if selected, motionKey == key, !reduceMotion, !launching, let url = artwork.motionURL(for: key, kind: primary, mode: mode) {
                 StrataMotionView(url: url, playing: scenePhase == .active && consoleVisible, maxPixels: 480)
                     .frame(width: w, height: h).allowsHitTesting(false).id(url)
             }
