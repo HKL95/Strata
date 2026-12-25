@@ -109,7 +109,8 @@ class StrataPhoneAppInfo: LCAppInfo {
     }
     func open(_ id: UUID) async throws {
         guard let entry = entries.first(where: { $0.id == id }) else { throw "This iPhone app entry is no longer available." }
-        if let bundleID = entry.bundleIdentifier {
+        // A Shortcut or link chosen for an installed app takes priority over direct opening.
+        if let bundleID = entry.bundleIdentifier, entry.target.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             guard StrataPhoneAppPolicy.validBundleIdentifier(bundleID) else { throw "Invalid iPhone app selection." }
             let error: String? = await withCheckedContinuation { continuation in
                 LCUtils.strataOpenPhoneApplication(bundleID) { continuation.resume(returning: $0) }
@@ -122,12 +123,11 @@ class StrataPhoneAppInfo: LCAppInfo {
                 if let url = URL(string: scheme + "://"), await UIApplication.shared.open(url) { return }
             }
             NSLog("[Strata] direct open of %@ refused: %@", bundleID, error)
-            throw schemes.isEmpty
-                ? "iOS doesn’t let Strata open this app directly, and no app link is known for it. Re-export the app list from your Mac (it now includes app links and icons), or set an App URL or Shortcut for it under Settings → iPhone Apps → Advanced."
-                : "iOS doesn’t let Strata open this app directly, and its app link didn’t respond. Set an App URL or Shortcut for it under Settings → iPhone Apps → Advanced."
+            throw "iOS doesn’t let Strata open this app directly\(schemes.isEmpty ? "" : ", and its app link didn’t respond"). Make a shortcut in the Shortcuts app with the Open App action, then go to Settings → iPhone Apps, tap this app, and enter the shortcut’s name."
 
         }
-        guard let url = Self.launchURL(entry) else { throw "Invalid app URL or Shortcut name." }
+        var linked = entry; linked.bundleIdentifier = nil
+        guard let url = Self.launchURL(linked) else { throw "Invalid app URL or Shortcut name." }
         if !entry.shortcut && StrataWebGame.isWebAddress(url) { try StrataWebGame.open(url); return }
         let opened = await UIApplication.shared.open(url)
         if !opened { throw "iOS could not open this app. Check its URL, or create a Shortcut with Open App and use that Shortcut's name." }
@@ -156,7 +156,7 @@ struct StrataPhoneAppsView: View {
             Section("Added apps") {
                 ForEach(visibleEntries) { entry in
                     NavigationLink { StrataPhoneAppEditor(entry: entry) } label: {
-                        VStack(alignment: .leading) { Text(entry.name); Text(entry.bundleIdentifier != nil ? "iPhone app" : entry.shortcut ? "Shortcut · \(entry.target)" : entry.target).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                        VStack(alignment: .leading) { Text(entry.name); Text(entry.bundleIdentifier != nil && entry.target.isEmpty ? "iPhone app" : entry.shortcut ? "Shortcut · \(entry.target)" : entry.target).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                     }
                 }.onDelete { offsets in let ids = offsets.map { visibleEntries[$0].id }; ids.forEach(store.remove) }
             }
@@ -179,15 +179,25 @@ private struct StrataPhoneAppEditor: View {
     @State private var error: String?
     var body: some View {
         Form {
+            if entry.bundleIdentifier != nil {
+                Section {
+                    Picker("Open using", selection: $entry.shortcut) { Text("Shortcut").tag(true); Text("App URL").tag(false) }
+                    TextField(entry.shortcut ? "Exact Shortcut name" : "App URL, e.g. music://", text: $entry.target).autocapitalization(.none).disableAutocorrection(true)
+                } header: { Text("If it won’t open") } footer: { Text("iOS often blocks opening apps directly. In the Shortcuts app, make a shortcut with the Open App action, enter its exact name here, then tap Save. Leave this empty to open the app directly.") }
+            }
             Section("Launcher entry") {
                 TextField("App name", text: $entry.name)
                 if entry.bundleIdentifier == nil {
                 Picker("Open using", selection: $entry.shortcut) { Text("Shortcut").tag(true); Text("App URL").tag(false) }
                 TextField(entry.shortcut ? "Exact Shortcut name" : "App URL, e.g. music://", text: $entry.target).autocapitalization(.none).disableAutocorrection(true)
-                } else { Text("Opens the selected app directly in iOS.").font(.footnote).foregroundStyle(.secondary) }
+                }
                 Button("Choose icon from Photos") { choosingImage = true }
                 if let image { Image(uiImage: image).resizable().scaledToFit().frame(height: 80) }
                 Button("Save") {
+                    if entry.bundleIdentifier != nil && !entry.target.isEmpty {
+                        var linked = entry; linked.bundleIdentifier = nil
+                        guard StrataPhoneApps.launchURL(linked) != nil else { error = "Enter a valid app URL or Shortcut name."; return }
+                    }
                     do { try StrataPhoneApps.shared.save(entry, image: image); dismiss() } catch { self.error = error.localizedDescription }
                 }.accessibilityIdentifier("phoneApp.save")
             }
