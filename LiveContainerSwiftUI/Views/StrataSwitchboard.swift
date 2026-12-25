@@ -19,6 +19,7 @@ struct StrataSwitchboard: View {
     @State private var category: String?
     @State private var editingLibrary = false
     @State private var jitSetup = false
+    @State private var addingGame = false
     @State private var newCategory = ""
     @State private var visible = false
     @State private var busy = false
@@ -120,6 +121,7 @@ struct StrataSwitchboard: View {
             }
         }.onChange(of: editingLibrary) { value in if value { controller.stop() } }
         .sheet(isPresented: $jitSetup, onDismiss: bind) { LiveBoardJITSetup() }
+        .sheet(isPresented: $addingGame, onDismiss: bind) { StrataAddGameView() }
     }
     private func gameTile(_ app: LCAppModel, size tile: CGFloat, visible items: [LCAppModel], state: LiveBoardModeLibrary) -> some View {
         let key = liveBoardAppKey(app)
@@ -189,7 +191,7 @@ struct StrataSwitchboard: View {
             roundButton("square.grid.2x2.fill", label: "Manage apps", tint: .red) { controller.stop(); openManagement() }
             roundButton("photo.fill", label: "Choose cover artwork", tint: .blue) { if let app = selected { coverKey = liveBoardAppKey(app); choosingCover = true; controller.stop() } }
             roundButton("gearshape.fill", label: "App settings", tint: .gray) { if let app = selected { controller.stop(); manage(app) } }
-            StrataLayoutMenu(chooseInterface: { controller.stop(); openInterface() }, jitSetup: { controller.stop(); jitSetup = true },
+            StrataLayoutMenu(chooseInterface: { controller.stop(); openInterface() }, addGame: { controller.stop(); addingGame = true }, jitSetup: { controller.stop(); jitSetup = true },
                              categories: { editingLibrary = true }) {
                 Image(systemName: "rectangle.3.group").font(.system(size: 20, weight: .semibold)).foregroundStyle(.purple)
                     .frame(width: 50, height: 50).background(Circle().fill(Color(white: 0.27)))
@@ -208,7 +210,7 @@ struct StrataSwitchboard: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { busy = false }
     }
     private func bind() {
-        guard visible, !editingLibrary, !jitSetup, !choosingCover, !busy else { return }
+        guard visible, !editingLibrary, !jitSetup, !addingGame, !choosingCover, !busy else { return }
         controller.onCommand = { command in
             let items = filtered
             let index = items.firstIndex { liveBoardAppKey($0) == selectedKey } ?? 0

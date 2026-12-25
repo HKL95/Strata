@@ -13,6 +13,8 @@ final class LiveBoardControllerInput: ObservableObject {
     var onCommand: ((Command) -> Void)?
     /// The visible interface, so the iPhone touchpad can drive it while an external display is in use.
     static weak var current: LiveBoardControllerInput?
+    /// Set while something else, such as a web game, owns the gamepad.
+    static var suspended = false
     private static let owners = NSMapTable<GCExtendedGamepad, LiveBoardControllerInput>.weakToWeakObjects()
     private var active = false
     private var observers: [NSObjectProtocol] = []
@@ -21,6 +23,7 @@ final class LiveBoardControllerInput: ObservableObject {
     private var heldDirection: Command?
 
     func start() {
+        guard !Self.suspended else { return }
         Self.current = self
         guard !active else {
             for controller in GCController.controllers() { attach(controller) }

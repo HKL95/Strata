@@ -128,6 +128,7 @@ class StrataPhoneAppInfo: LCAppInfo {
 
         }
         guard let url = Self.launchURL(entry) else { throw "Invalid app URL or Shortcut name." }
+        if !entry.shortcut && StrataWebGame.isWebAddress(url) { try StrataWebGame.open(url); return }
         let opened = await UIApplication.shared.open(url)
         if !opened { throw "iOS could not open this app. Check its URL, or create a Shortcut with Open App and use that Shortcut's name." }
     }
@@ -137,6 +138,7 @@ struct StrataPhoneAppsView: View {
     @ObservedObject private var store = StrataPhoneApps.shared
     @State private var adding = false
     @State private var browsing = false
+    @State private var addingGame = false
     @State private var addedQuery = ""
     private var visibleEntries: [StrataPhoneAppEntry] { store.entries.filter { addedQuery.isEmpty || $0.name.localizedCaseInsensitiveContains(addedQuery) } }
     var body: some View {
@@ -147,6 +149,7 @@ struct StrataPhoneAppsView: View {
             if addedQuery.isEmpty { Section {
                 Text("Choose the iPhone apps you want in Strata. They open normally in iOS; guest JIT, RAM and multitasking options do not apply.").font(.footnote)
                 Button { browsing = true } label: { Label("Choose installed apps", systemImage: "plus.circle.fill") }
+                Button { addingGame = true } label: { Label("Add web game", systemImage: "globe") }
                 Button("Advanced: App URL or Shortcut") { adding = true }
             }
             }
@@ -162,6 +165,7 @@ struct StrataPhoneAppsView: View {
         .onAppear { store.reloadIcons() }
 
         .onSubmit { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
+        .sheet(isPresented: $addingGame) { StrataAddGameView() }
         .sheet(isPresented: $browsing) { NavigationView { StrataInstalledAppPicker() } }
         .sheet(isPresented: $adding) { NavigationView { StrataPhoneAppEditor(entry: .init(name: "", target: "", shortcut: true)) } }
     }

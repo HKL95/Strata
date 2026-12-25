@@ -24,6 +24,7 @@ struct LiveBoardConsoleScreen: View {
         savedConsoleLayouts = LiveBoardConsoleLayout.save(layout, mode: mode, in: savedConsoleLayouts)
     }
     @State private var jitSetup = false
+    @State private var addingGame = false
     @AppStorage("LiveBoardFavorites", store: LCUtils.appGroupUserDefault) private var favorites = "[]"
     @AppStorage("LiveBoardCategories", store: LCUtils.appGroupUserDefault) private var categories = "{}"
     @AppStorage("darkModeIcon", store: LCUtils.appGroupUserDefault) private var darkIcons = false
@@ -164,6 +165,7 @@ struct LiveBoardConsoleScreen: View {
         .sheet(isPresented: $layoutSettings, onDismiss: bindController) { consoleLayoutSettings }
         .sheet(item: $appearanceApp, onDismiss: bindController) { app in LiveBoardAppAppearance(app: app.app) }
         .sheet(isPresented: $jitSetup, onDismiss: bindController) { LiveBoardJITSetup() }
+        .sheet(isPresented: $addingGame, onDismiss: bindController) { StrataAddGameView() }
         .sheet(isPresented: $managingCategories, onDismiss: bindController) { categoryManager }
         .sheet(isPresented: $searching, onDismiss: bindController) { searchSheet }
         .sheet(item: $picker, onDismiss: bindController) { request in
@@ -182,7 +184,7 @@ struct LiveBoardConsoleScreen: View {
             Button("OK") { artworkError = nil; bindController() }
         } message: { Text(artworkError ?? "") }
         .onReceive(NotificationCenter.default.publisher(for: LiveBoardControllerInput.pauseNotification)) { _ in controller.stop() }
-        .onReceive(NotificationCenter.default.publisher(for: LiveBoardControllerInput.resumeNotification)) { _ in bindController() }
+        .onReceive(NotificationCenter.default.publisher(for: LiveBoardControllerInput.resumeNotification)) { _ in launchReturned = false; bindController() }
         .onAppear { consoleVisible = true; launchReturned = false; migrateLibrariesIfNeeded(); bindController() }
         .task { await Task.yield(); bindController() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in artwork.reloadFromDisk(); bindController() }
@@ -279,6 +281,7 @@ struct LiveBoardConsoleScreen: View {
             }.accessibilityLabel("Manage apps").accessibilityIdentifier("console.manage")
             Menu {
                 Button("Choose Interface", systemImage: "square.grid.3x3.fill") { controller.stop(); openInterface() }.accessibilityIdentifier("console.interface")
+                Button("Add game", systemImage: "plus.circle") { controller.stop(); addingGame = true }.accessibilityIdentifier("console.addGame")
                 Button("Customize layout", systemImage: "slider.horizontal.3") { controller.stop(); layoutSettings = true }.accessibilityIdentifier("console.layout")
                 Button("JIT setup", systemImage: "bolt.fill") { controller.stop(); jitSetup = true }
                 Button("Categories & visibility", systemImage: "tag") { controller.stop(); managingCategories = true }.accessibilityIdentifier("console.categories.manage")
@@ -632,7 +635,7 @@ struct LiveBoardConsoleScreen: View {
         }
     }
     private func bindController() {
-        guard consoleVisible, (scenePhase == .active || UIApplication.shared.applicationState == .active), !searching, !managingCategories, !jitSetup, !layoutSettings, !movingLaunchButton, appearanceApp == nil, picker == nil, artworkError == nil, !launching else { return }
+        guard consoleVisible, (scenePhase == .active || UIApplication.shared.applicationState == .active), !searching, !managingCategories, !jitSetup, !addingGame, !layoutSettings, !movingLaunchButton, appearanceApp == nil, picker == nil, artworkError == nil, !launching else { return }
         controller.onCommand = { command in handle(command) }
         controller.start()
     }

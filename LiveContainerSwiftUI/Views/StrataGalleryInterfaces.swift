@@ -37,6 +37,7 @@ struct StrataGalleryScreen: View {
     @State private var gridColumns = 1
     @State private var editingLibrary = false
     @State private var jitSetup = false
+    @State private var addingGame = false
     @State private var newCategory = ""
     @State private var visible = false
     @State private var busy = false
@@ -128,6 +129,7 @@ struct StrataGalleryScreen: View {
         }
         .sheet(isPresented: $editingLibrary, onDismiss: bind) { librarySheet }
         .sheet(isPresented: $jitSetup, onDismiss: bind) { LiveBoardJITSetup() }
+        .sheet(isPresented: $addingGame, onDismiss: bind) { StrataAddGameView() }
         .alert("Artwork", isPresented: Binding(get: { artworkError != nil }, set: { if !$0 { artworkError = nil } })) { Button("OK") { artworkError = nil } } message: { Text(artworkError ?? "") }
     }
 
@@ -186,7 +188,7 @@ struct StrataGalleryScreen: View {
     private var toolbarButtons: some View {
         HStack(spacing: 16) {
             Button { controller.stop(); openManagement() } label: { Image(systemName: "square.grid.2x2") }.accessibilityLabel("Manage apps")
-            StrataLayoutMenu(chooseInterface: { controller.stop(); openInterface() }, jitSetup: { controller.stop(); jitSetup = true },
+            StrataLayoutMenu(chooseInterface: { controller.stop(); openInterface() }, addGame: { controller.stop(); addingGame = true }, jitSetup: { controller.stop(); jitSetup = true },
                              categories: { controller.stop(); editingLibrary = true }) { Image(systemName: "rectangle.3.group") }
         }.buttonStyle(.plain).font(.headline)
     }
@@ -424,7 +426,7 @@ struct StrataGalleryScreen: View {
         category = all[(current + delta + all.count) % all.count]
     }
     private func bind() {
-        guard visible, !editingLibrary, !jitSetup, picking == nil, !busy else { return }
+        guard visible, !editingLibrary, !jitSetup, !addingGame, picking == nil, !busy else { return }
         controller.onCommand = { command in
             if details {
                 let count = selected.map { actions($0).count } ?? 0
