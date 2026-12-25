@@ -281,7 +281,9 @@ class AppInfoProvider {
     }
 
     public var keyWindow: UIWindow? {
-        (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.windows.first
+        // With an external display there are several scenes; skip the black cover left on the iPhone.
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }
+            .first { $0.accessibilityIdentifier != "strata.externalCover" }
     }
 
     public var safeAreaInsets: UIEdgeInsets {
@@ -614,7 +616,7 @@ class AppInfoProvider {
     
     // Find and bring corresponding multitask view to front
     func bringMultitaskViewToFront(uuid: String, from center: CGPoint? = nil) -> Bool {
-        guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene else {
+        guard let windowScene = keyWindow?.windowScene else {
             return false
         }
 

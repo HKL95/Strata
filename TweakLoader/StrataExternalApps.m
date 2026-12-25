@@ -109,7 +109,7 @@ __attribute__((constructor))
 static void StrataExternalAppsInit(void) {
     if (!NSUserDefaults.lcGuestAppId) return;
     id setting = [NSUserDefaults.lcSharedDefaults objectForKey:@"StrataExternalApps"];
-    if (setting && ![setting boolValue]) return;
+    if (![setting boolValue]) return; // Off unless turned on in Settings.
     StrataMovedWindows = [NSMutableArray new];
     for (NSNotificationName name in @[UIScreenDidConnectNotification, UIScreenDidDisconnectNotification,
                                       UIApplicationDidBecomeActiveNotification, UIWindowDidBecomeVisibleNotification,

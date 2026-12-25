@@ -11,6 +11,10 @@ import UIKit
     private weak var external: UIWindowScene?
     private var remote: UIWindow?
     private var moved: [(window: UIWindow, scene: UIWindowScene, frame: CGRect)] = []
+    private var timer: Timer?
+    /// Set by "Show on iPhone" until the display is reconnected or the setting changes.
+    private var keepOnPhone = false
+    private var appRequested: Date?
 
     private var enabled: Bool { LCUtils.appGroupUserDefault.object(forKey: Self.key) as? Bool ?? true }
 
@@ -23,12 +27,53 @@ import UIKit
 
     func connect(_ scene: UIWindowScene) {
         external = scene
+        keepOnPhone = false
         refresh(retries: 10)
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
+            Task { @MainActor in StrataExternalDisplay.shared.follow() }
+        }
     }
     func disconnect(_ scene: UIScene) {
         guard scene === external else { return }
+        timer?.invalidate(); timer = nil
         restore()
         external = nil
+    }
+    /// Only Strata's own screens belong on the external display. Call before opening anything else.
+    func yieldToApp() {
+        guard external != nil else { return }
+        appRequested = Date()
+        restore()
+    }
+    func showOnPhone() { keepOnPhone = true; restore() }
+    func settingChanged() { keepOnPhone = false; follow() }
+
+    /// Apps opened inside Strata are drawn in Strata's window, so it stays on the iPhone while one shows.
+    private var appOnScreen: Bool {
+        if StrataWebGame.isOpen { return true }
+        return UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }.contains(where: Self.showsHostedApp)
+    }
+    private static func showsHostedApp(_ window: UIWindow) -> Bool {
+        var controller = window.rootViewController
+        while let next = controller?.presentedViewController {
+            if NSStringFromClass(type(of: next)) == "DecoratedAppSceneViewController" { return true }
+            controller = next
+        }
+        func visible(_ view: UIView) -> Bool {
+            if NSStringFromClass(type(of: view)) == "VirtualWindowsHostView" { return view.subviews.contains { !$0.isHidden } }
+            return view.subviews.contains(where: visible)
+        }
+        return visible(window)
+    }
+    private func follow() {
+        if !enabled || keepOnPhone { restore(); return }
+        if appOnScreen { appRequested = nil; restore(); return }
+        // Give an app that was just requested time to appear before taking the display back.
+        if let requested = appRequested, Date().timeIntervalSince(requested) < 8 { return }
+        appRequested = nil
+        refresh()
     }
     /// Applies the current setting. Retries while the iPhone window is still being created.
     func refresh(retries: Int = 0) {
@@ -50,6 +95,7 @@ import UIKit
         }
         let black = UIWindow(windowScene: phone)
         black.rootViewController = StrataRemoteController()
+        black.accessibilityIdentifier = "strata.externalCover"
         black.isHidden = false
         remote = black
         UIApplication.shared.isIdleTimerDisabled = true
@@ -149,5 +195,5 @@ private final class StrataRemoteController: UIViewController {
     @objc private func confirm() { send(.confirm) }
     @objc private func back() { send(.back) }
     @objc private func options(_ gesture: UILongPressGestureRecognizer) { if gesture.state == .began { send(.details) } }
-    @objc private func showOnPhone() { StrataExternalDisplay.shared.restore() }
+    @objc private func showOnPhone() { StrataExternalDisplay.shared.showOnPhone() }
 }
