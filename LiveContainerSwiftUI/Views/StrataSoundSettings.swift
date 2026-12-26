@@ -11,9 +11,7 @@ struct StrataSoundSettings: View {
     @State private var revision = 0
 
     var body: some View {
-        Picker("Sound style", selection: $style) {
-            ForEach(LiveBoardNavigationAudio.Style.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) }
-        }
+        StrataPicker("Sound style", selection: $style, options: LiveBoardNavigationAudio.Style.allCases.map(\.rawValue)) { LiveBoardNavigationAudio.Style(rawValue: $0)?.title ?? $0 }
         .onChange(of: style) { _ in audio.play(.select) }
         .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.audio]) { result in
             guard let cue = importing else { return }
@@ -33,7 +31,7 @@ struct StrataSoundSettings: View {
                         Button { LiveBoardNavigationAudio.removeCustom(cue); revision += 1 } label: { Image(systemName: "trash") }
                             .accessibilityLabel("Remove \(cue.title) sound")
                     }
-                }.buttonStyle(.borderless)
+                }.buttonStyle(StrataFocusStyle(base: BorderlessButtonStyle()))
             }
         }
     }

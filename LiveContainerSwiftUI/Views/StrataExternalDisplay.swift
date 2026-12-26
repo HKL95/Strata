@@ -7,7 +7,6 @@ import UIKit
     static let shared = StrataExternalDisplay()
     static let key = "StrataExternalDisplay"
     /// Bigger controls on the TV at the cost of sharpness.
-    static let largeKey = "StrataExternalDisplayLarge"
     /// A display is connected but Strata is on the iPhone.
     @Published private(set) var canSend = false
     /// The display as it was before Strata changed it, so apps get it back untouched.
@@ -192,27 +191,18 @@ import UIKit
         remote = black
         UIApplication.shared.isIdleTimerDisabled = true
     }
-    /// Draws at the display's own size, which is sharp. "Larger interface" lays out smaller and stretches it.
+    /// Draws at the display's own size, which is sharp.
     private func fit(_ window: UIWindow, to scene: UIWindowScene) {
         scene.screen.overscanCompensation = .none
         let target = scene.coordinateSpace.bounds
         fittedSize = target.size
-        let height: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 810 : 430
-        let large = LCUtils.appGroupUserDefault.bool(forKey: Self.largeKey)
-        let scale = large ? max(1, target.height / height) : 1
         window.transform = .identity
-        window.bounds = CGRect(x: 0, y: 0, width: target.width / scale, height: target.height / scale)
+        window.bounds = CGRect(origin: .zero, size: target.size)
         window.center = CGPoint(x: target.midX, y: target.midY)
-        window.transform = CGAffineTransform(scaleX: scale, y: scale)
-        if #available(iOS 17.0, *) {
-            if large { window.traitOverrides.displayScale = scene.screen.scale * scale }
-            else { window.traitOverrides.remove(UITraitDisplayScale.self) }
-        }
     }
     func restore() {
         for item in moved {
             item.window.transform = .identity
-            if #available(iOS 17.0, *) { item.window.traitOverrides.remove(UITraitDisplayScale.self) }
             item.window.windowScene = item.scene
             item.window.frame = item.frame
         }

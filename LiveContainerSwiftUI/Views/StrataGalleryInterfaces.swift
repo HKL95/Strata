@@ -38,6 +38,12 @@ struct StrataGalleryScreen: View {
     @State private var editingLibrary = false
     @State private var jitSetup = false
     @State private var addingGame = false
+    @State private var customizing = false
+    @State private var menuPanel = false
+    @State private var gameSheet: StrataGameSheet?
+    @ObservedObject private var display = StrataExternalDisplay.shared
+    @ObservedObject private var looks = StrataLooks.shared
+    @AppStorage(StrataHomeName.key, store: LCUtils.appGroupUserDefault) private var savedHomeName = ""
     @State private var newCategory = ""
     @State private var visible = false
     @State private var busy = false
@@ -104,16 +110,20 @@ struct StrataGalleryScreen: View {
                 case .shelf: shelf(geo)
                 case .arcade: arcade(geo)
                 }
-                if details, let app = selected { detailsPanel(app, height: geo.size.height) }
+                if details, let app = selected { detailsPanel(app, height: geo.size.height).transition(.opacity) }
             }
         }
         .foregroundStyle(.white)
         .preferredColorScheme(.dark)
         .background(StrataRotationLock())
-        .onAppear { visible = true; if !filtered.contains(where: { liveBoardAppKey($0) == selectedKey }) { selectedKey = filtered.first.map(liveBoardAppKey) ?? "" }; prefetch(); bind() }
+        .onAppear { visible = true; if !filtered.contains(where: { liveBoardAppKey($0) == selectedKey }) { selectedKey = StrataLastSelection.key.flatMap { key in filtered.contains { liveBoardAppKey($0) == key } ? key : nil } ?? filtered.first.map(liveBoardAppKey) ?? "" }; prefetch(); bind() }
         .onDisappear { visible = false; controller.stop(); audio.stop() }
-        .onChange(of: selectedKey) { _ in if sounds && phase == .active { audio.play() }; prefetch() }
-        .onChange(of: category) { _ in if sounds && phase == .active { audio.play() } }
+        .strataGamePreview(selectedKey.isEmpty ? nil : selectedKey, active: visible && !busy)
+        .sheet(isPresented: $customizing, onDismiss: bind) { StrataCustomizeView(app: selected, artwork: artwork, advanced: { EmptyView() }) }
+        .sheet(isPresented: $menuPanel, onDismiss: bind) { StrataMenuPanel(items: menuItems) }
+        .sheet(item: $gameSheet, onDismiss: bind) { StrataGameSheetView(sheet: $0, artwork: artwork) }
+        .onChange(of: selectedKey) { _ in StrataLastSelection.key = selectedKey; if sounds && audible { audio.play() }; prefetch() }
+        .onChange(of: category) { _ in if sounds && audible { audio.play() } }
         .onChange(of: detailsIndex) { _ in if sounds && details { audio.play() } }
         .onChange(of: details) { open in if sounds { audio.play(open ? .select : .back) } }
         .onChange(of: filtered.map(liveBoardAppKey)) { keys in if !keys.contains(selectedKey) { selectedKey = keys.first ?? "" } }
@@ -127,9 +137,9 @@ struct StrataGalleryScreen: View {
                 picking = nil
             }
         }
-        .sheet(isPresented: $editingLibrary, onDismiss: bind) { librarySheet }
-        .sheet(isPresented: $jitSetup, onDismiss: bind) { LiveBoardJITSetup() }
-        .sheet(isPresented: $addingGame, onDismiss: bind) { StrataAddGameView() }
+        .sheet(isPresented: $editingLibrary, onDismiss: bind) { librarySheet.strataControllerPanel() }
+        .sheet(isPresented: $jitSetup, onDismiss: bind) { LiveBoardJITSetup().strataControllerPanel() }
+        .sheet(isPresented: $addingGame, onDismiss: bind) { StrataAddGameView().strataControllerPanel() }
         .alert("Artwork", isPresented: Binding(get: { artworkError != nil }, set: { if !$0 { artworkError = nil } })) { Button("OK") { artworkError = nil } } message: { Text(artworkError ?? "") }
     }
 
@@ -189,7 +199,7 @@ struct StrataGalleryScreen: View {
         HStack(spacing: 16) {
             Button { controller.stop(); openManagement() } label: { Image(systemName: "square.grid.2x2") }.accessibilityLabel("Manage apps")
             StrataLayoutMenu(chooseInterface: { controller.stop(); openInterface() }, addGame: { controller.stop(); addingGame = true }, jitSetup: { controller.stop(); jitSetup = true },
-                             categories: { controller.stop(); editingLibrary = true }) { Image(systemName: "rectangle.3.group") }
+                             categories: { controller.stop(); editingLibrary = true }, customize: { controller.stop(); customizing = true }) { Image(systemName: "rectangle.3.group") }
         }.buttonStyle(.plain).font(.headline)
     }
     private var hints: some View {
@@ -231,8 +241,10 @@ struct StrataGalleryScreen: View {
     private var gradientColors: [Color]? { selected.flatMap { StrataGameColors.gradient(artwork, app: $0) } }
     private func gameGradient() -> some View {
         let colors = gradientColors ?? lastGradient
+        let look = looks.look(for: selected.map(liveBoardAppKey))
         return ZStack {
             LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+            if look.style != .artwork { StrataBackdropView(look: look, colors: StrataLooks.colors(look, app: selected, store: artwork), playing: phase == .active && visible && !busy).transition(.opacity) }
             LinearGradient(colors: [.clear, .black.opacity(0.35)], startPoint: .top, endPoint: .bottom)
         }
         .ignoresSafeArea()
@@ -246,6 +258,7 @@ struct StrataGalleryScreen: View {
     private func tallHeader(tabs: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack { clock(.subheadline); Spacer(minLength: 8); toolbarButtons }
+            homeName
             if let app = selected {
                 HStack(spacing: 12) {
                     headerTitle(app)
@@ -255,6 +268,23 @@ struct StrataGalleryScreen: View {
             }
             if tabs { categoryTabs(selectedStyle: true) }
         }.padding(.horizontal, 16)
+    }
+    @ViewBuilder private var homeName: some View {
+        let name = StrataHomeName.decode(savedHomeName)
+        if !name.text.isEmpty { StrataHomeNameView(name: name, size: 20, playing: phase == .active && visible && !busy) }
+    }
+    private var audible: Bool { phase == .active || UIApplication.shared.applicationState == .active }
+    private var menuItems: [StrataMenuPanel.Item] {
+        var items: [StrataMenuPanel.Item] = []
+        if display.canSend { items.append(.init(title: "Show on external display", symbol: "tv") { display.showOnExternal() }) }
+        items.append(.init(title: "Add game", symbol: "plus.circle") { controller.stop(); addingGame = true })
+        items.append(.init(title: "Customize", symbol: "paintbrush") { controller.stop(); customizing = true })
+        items.append(.init(title: "Categories & visibility", symbol: "tag") { controller.stop(); editingLibrary = true })
+        items.append(.init(title: "Manage apps", symbol: "square.grid.2x2") { controller.stop(); openManagement() })
+        items.append(.init(title: "Choose Interface", symbol: "square.grid.3x3.fill") { controller.stop(); openInterface() })
+        items.append(.init(title: "Settings", symbol: "gearshape") { controller.stop(); NotificationCenter.default.post(name: .strataOpenSettings, object: nil) })
+        items.append(.init(title: "JIT setup", symbol: "bolt.fill") { controller.stop(); jitSetup = true })
+        return items
     }
     private func headerTitle(_ app: LCAppModel) -> some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -267,6 +297,7 @@ struct StrataGalleryScreen: View {
             if let app = selected { headerTitle(app) }
             if tabs { categoryTabs(selectedStyle: true).frame(maxWidth: geo.size.width * 0.4) }
             Spacer(minLength: 8)
+            if !tabs { homeName; Spacer(minLength: 8) }
             if let app = selected { playButtons(app, compact: true) }
             toolbarButtons.padding(.leading, 6)
             clock(.subheadline).padding(.leading, 6)
@@ -352,6 +383,9 @@ struct StrataGalleryScreen: View {
             if let launchInGameMode { list.append(Action(title: "Request Game Mode", symbol: "gamecontroller.fill") { details = false; controller.stop(); launchInGameMode(app) }) }
             if let launchMultitask { list.append(Action(title: "Multitask", symbol: "rectangle.on.rectangle") { details = false; controller.stop(); launchMultitask(app) }) }
             if let launchWithMetalHUD { list.append(Action(title: "Launch with Metal HUD", symbol: "gauge.with.dots.needle.67percent") { details = false; controller.stop(); launchWithMetalHUD(app) }) }
+        }
+        for page in StrataGameSheet.Page.allCases {
+            list.append(Action(title: page.title, symbol: page.symbol) { details = false; controller.stop(); gameSheet = StrataGameSheet(app: app, page: page) })
         }
         list.append(Action(title: favoriteKeys.contains(key) ? "Remove favorite" : "Add favorite", symbol: "star") { toggleFavorite(key) })
         if StrataGameFolder.url(app) != nil { list.append(Action(title: StrataGameFolder.title, symbol: "folder") { details = false; StrataGameFolder.open(app) }) }
@@ -444,7 +478,7 @@ struct StrataGalleryScreen: View {
         category = all[(current + delta + all.count) % all.count]
     }
     private func bind() {
-        guard visible, !editingLibrary, !jitSetup, !addingGame, picking == nil, !busy else { return }
+        guard visible, !editingLibrary, !jitSetup, !addingGame, !customizing, !menuPanel, gameSheet == nil, picking == nil, !busy else { return }
         controller.onCommand = { command in
             if details {
                 let count = selected.map { actions($0).count } ?? 0
@@ -452,7 +486,7 @@ struct StrataGalleryScreen: View {
                 case .up: detailsIndex = max(0, detailsIndex - 1)
                 case .down: detailsIndex = min(max(0, count - 1), detailsIndex + 1)
                 case .confirm: if let app = selected { let list = actions(app); if list.indices.contains(detailsIndex) { list[detailsIndex].run() } }
-                case .back, .details: details = false
+                case .back, .details, .menu: details = false
                 default: break
                 }
                 return
@@ -470,6 +504,7 @@ struct StrataGalleryScreen: View {
             case .previousSection: changeCategory(-1)
             case .nextSection: changeCategory(1)
             case .back: controller.stop(); openInterface()
+            case .menu: controller.stop(); menuPanel = true
             }
         }
         controller.start()

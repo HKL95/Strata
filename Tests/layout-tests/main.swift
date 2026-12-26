@@ -18,3 +18,11 @@ let resizedSaved = LiveBoardConsoleLayout.save(resized, mode: "cinematic", in: o
 precondition(LiveBoardConsoleLayout.decode(resizedSaved, mode: "cinematic").launchScale == 1.7)
 precondition(LiveBoardConsoleLayout.decode(resizedSaved, mode: "bigPicture").launchScale == 1)
 print("PASS: Play-control size persistence and backward-compatible layout migration.")
+let portraitKey = LiveBoardConsoleLayout.key("cinematic", landscape: false)
+let firstPortrait = LiveBoardConsoleLayout.decode(oldSaved, mode: portraitKey)
+precondition(firstPortrait.iconScale == 1.6 && firstPortrait.launchX == 0 && firstPortrait.railY == 0)
+var moved = firstPortrait; moved.railY = 0.3; moved.titleX = 9
+let movedSaved = LiveBoardConsoleLayout.save(moved, mode: portraitKey, in: oldSaved)
+precondition(LiveBoardConsoleLayout.decode(movedSaved, mode: portraitKey).railY == 0.3 && LiveBoardConsoleLayout.decode(movedSaved, mode: portraitKey).titleX == 1)
+precondition(LiveBoardConsoleLayout.decode(movedSaved, mode: "cinematic").railY == 0)
+print("PASS: portrait and landscape layouts are separate, and portrait inherits earlier sizes.")

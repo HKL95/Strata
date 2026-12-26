@@ -14,7 +14,7 @@ struct StrataAddGameView: View {
         NavigationView {
             Form {
                 Section {
-                    NavigationLink { StrataInstalledAppPicker() } label: { Label("Choose iPhone games", systemImage: "iphone") }
+                    StrataPageLink { StrataInstalledAppPicker() } label: { Label("Choose iPhone games", systemImage: "iphone") }
                 } header: { Text("iPhone game") } footer: { Text("Adds a game already installed on this iPhone. It opens normally in iOS. If it isn't listed, search for it by name.") }
                 Section {
                     TextField("Game name", text: $name)

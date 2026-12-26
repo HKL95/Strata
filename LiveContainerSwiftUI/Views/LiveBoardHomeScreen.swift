@@ -80,6 +80,12 @@ struct LiveBoardHomeScreen: View {
     @State private var query = ""
     @FocusState private var searchFocused: Bool
     @State private var customizing = false
+    @AppStorage(StrataInterfaceSplit.key, store: LCUtils.appGroupUserDefault) private var splitInterfaces = false
+    @AppStorage(StrataRotation.key, store: LCUtils.appGroupUserDefault) private var rotation = StrataRotation.automatic
+    @ObservedObject private var looks = StrataLooks.shared
+    @StateObject private var artwork = LiveBoardArtworkStore()
+    @State private var gameSheet: StrataGameSheet?
+    @State private var editingLook = false
     @ObservedObject private var wallpapers = StrataWallpapers.shared
     @AppStorage("StrataSelectedWallpaper", store: LCUtils.appGroupUserDefault) private var selectedWallpaper = ""
     @Environment(\.scenePhase) private var scenePhase
@@ -163,8 +169,8 @@ struct LiveBoardHomeScreen: View {
             }
         }
         .onChange(of: scenePhase) { phase in if phase == .active { wallpapers.reload() } }
-        .onChange(of: page) { _ in if sounds && scenePhase == .active { audio.play() } }
-        .background(LiveBoardOrientationLock(mask: .portrait))
+        .onChange(of: page) { _ in if sounds && (scenePhase == .active || UIApplication.shared.applicationState == .active) { audio.play() } }
+        .background(LiveBoardOrientationLock(mask: splitInterfaces ? rotation.mask : .portrait))
         .onChange(of: categories) { _ in LiveBoardSharedCategories.importFromHome() }
         .onChange(of: homeCategories) { _ in LiveBoardSharedCategories.importFromHome() }
         .ignoresSafeArea(.keyboard, edges: .bottom)
@@ -187,6 +193,7 @@ struct LiveBoardHomeScreen: View {
         .sheet(isPresented: $runtimeSetup) { if #available(iOS 16.0, *) { NavigationView { StrataRuntimeCenter(apps: toolsSharedModel.apps + toolsSharedModel.hiddenApps, launch: { app in runtimeSetup = false; launch(app) }, manage: { app in runtimeSetup = false; manage(app) }).toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { runtimeSetup = false } } } } } }
         .sheet(isPresented: $frameGenSetup) { NavigationView { StrataFrameGenSettings(apps: apps, selected: frameGenApp).toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { frameGenSetup = false } } } } }
         .sheet(isPresented: $refreshSetup) { NavigationView { StrataAutoRefreshSettings().toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { refreshSetup = false } } } } }
+        .sheet(item: $gameSheet) { StrataGameSheetView(sheet: $0, artwork: artwork) }
         .sheet(isPresented: $jitSetup) { LiveBoardJITSetup() }
         .sheet(isPresented: $addingGame) { StrataAddGameView() }
         .sheet(isPresented: $customizing, onDismiss: {
@@ -249,6 +256,12 @@ struct LiveBoardHomeScreen: View {
     }
 
     private var background: some View { wallpaperSurface(animate: true) }
+    /// The common background effect; Home has no single game to take a picture from.
+    private var homeLook: StrataLook {
+        var look = looks.common
+        if look.style == .artwork { look.style = .flow }
+        return look
+    }
     private func wallpaperSurface(animate: Bool) -> some View {
         GeometryReader { geometry in
             ZStack {
@@ -259,6 +272,8 @@ struct LiveBoardHomeScreen: View {
                 } else if wallpaperStyle == "photo", let wallpaper {
                     Image(uiImage: wallpaper).resizable().aspectRatio(contentMode: wallpaperFit ? .fit : .fill)
                         .frame(width: geometry.size.width, height: geometry.size.height).clipped()
+                } else if wallpaperStyle == "effect" {
+                    StrataBackdropView(look: homeLook, colors: homeLook.palette.colors, playing: animate && scenePhase == .active && !customizing && !searching)
                 } else if wallpaperStyle != "black" {
                     LiveBoardRibbonWallpaper(blue: wallpaperStyle == "blue").drawingGroup(opaque: true)
                 }
@@ -380,6 +395,11 @@ struct LiveBoardHomeScreen: View {
         .accessibilityIdentifier("home.icon.\(key)")
     }
 
+    private func gameMenu(_ app: LCAppModel) -> some View {
+        ForEach(StrataGameSheet.Page.allCases.filter { $0 != .look && $0 != .sound }, id: \.self) { page in
+            Button(page.title, systemImage: page.symbol) { gameSheet = StrataGameSheet(app: app, page: page) }
+        }
+    }
     @ViewBuilder private func appMenu(_ key: String, app: LCAppModel) -> some View {
         Button("Launch", systemImage: "play.fill") { launch(app) }.disabled(app.isAppRunning || app.isSigningInProgress)
         if !(app.appInfo is StrataPhoneAppInfo) {
@@ -392,6 +412,7 @@ struct LiveBoardHomeScreen: View {
         }
         if StrataGameFolder.url(app) != nil { Button(StrataGameFolder.title, systemImage: "folder") { StrataGameFolder.open(app) } }
         Button("Edit Home Screen", systemImage: "square.grid.3x3") { editing = true }
+        gameMenu(app)
         Menu("Customize", systemImage: "paintbrush") {
             Button("Frame Generation", systemImage: "square.3.layers.3d") { frameGenApp = app; frameGenSetup = true }.disabled(app.appInfo is BuiltInSideStoreAppInfo || app.appInfo is StrataPhoneAppInfo)
         Button("Rename", systemImage: "pencil") { renameValue = title(key); renameKey = key }
@@ -721,8 +742,22 @@ struct LiveBoardHomeScreen: View {
             if wallpaperImportBusy { ProgressView("Importing wallpaper…") }
         }.padding(18)
     }
+    private var effectTile: some View {
+        Button { wallpaperStyle = "effect"; selectedWallpaper = ""; editingLook = true } label: {
+            VStack(spacing: 5) {
+                StrataBackdropView(look: homeLook, colors: homeLook.palette.colors)
+                    .aspectRatio(0.65, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 14))
+                    .overlay(alignment: .topTrailing) { if wallpaperStyle == "effect" { Image(systemName: "checkmark.circle.fill").padding(6).foregroundStyle(.blue) } }
+                Text("Effect").font(.caption); Text("LIVE").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
+            }
+        }.buttonStyle(.plain)
+            .sheet(isPresented: $editingLook) {
+                NavigationView { StrataLookEditor(app: nil, artwork: artwork).toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { editingLook = false } } } }.navigationViewStyle(.stack)
+            }
+    }
     private var wallpaperCatalogue: some View {
         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+            effectTile
             ForEach(["red", "blue", "black"], id: \.self) { style in
                 Button { wallpaperStyle = style; selectedWallpaper = "" } label: {
                     VStack(spacing: 5) {

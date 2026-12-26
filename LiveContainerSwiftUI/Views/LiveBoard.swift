@@ -1,6 +1,6 @@
 import SwiftUI
 
-private enum LiveBoardMode: String, CaseIterable, Identifiable {
+enum LiveBoardMode: String, CaseIterable, Identifiable {
     case ios, cinematic, bigPicture, switchboard, shelf, arcade
     var id: String { rawValue }
     var title: String {
@@ -46,6 +46,7 @@ struct LiveBoardRootView: View {
     @State private var destinationPresented = false
     @AppStorage("StrataHiddenInterfaces", store: LCUtils.appGroupUserDefault) private var hiddenModes = ""
     @State private var editingModes = false
+    @AppStorage(StrataInterfaceSplit.key, store: LCUtils.appGroupUserDefault) private var split = false
 
     private var hidden: Set<String> { Set(hiddenModes.split(separator: ",").map(String.init)) }
     private var listedModes: [LiveBoardMode] {
@@ -74,8 +75,10 @@ struct LiveBoardRootView: View {
                         Button { interfacePresented = false; DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { settingsPresented = true } } label: {
                             Label("Settings", systemImage: "gearshape.fill").font(.headline).frame(maxWidth: .infinity, alignment: .leading).padding(20)
                                 .background(Color.white.opacity(0.08)).clipShape(RoundedRectangle(cornerRadius: 24))
-                        }.buttonStyle(.plain).accessibilityIdentifier("interface.settings")
-                        ForEach(listedModes) { option in
+                        }.buttonStyle(.strataPlain).accessibilityIdentifier("interface.settings")
+                        VStack(spacing: 14) { StrataInterfaceSplitSettings() }
+                            .padding(20).background(Color.white.opacity(0.05)).clipShape(RoundedRectangle(cornerRadius: 24))
+                        if !split { ForEach(listedModes) { option in
                             Button {
                                 if !editingModes { mode = option.rawValue }
                                 else if mode != option.rawValue { toggleHidden(option.rawValue) }
@@ -92,24 +95,24 @@ struct LiveBoardRootView: View {
                                 }.padding(20)
                                     .background(Color.white.opacity(mode == option.rawValue ? 0.12 : 0.05))
                                     .clipShape(RoundedRectangle(cornerRadius: 24))
-                            }.buttonStyle(.plain)
+                            }.buttonStyle(.strataPlain)
                                 .accessibilityAddTraits(mode == option.rawValue ? .isSelected : [])
-                        }
-                        Button(editingModes ? "Finish hiding" : "Hide interfaces…") { editingModes.toggle() }
-                            .accessibilityIdentifier("interface.hide")
+                        } }
+                        if !split { Button(editingModes ? "Finish hiding" : "Hide interfaces…") { editingModes.toggle() }
+                            .accessibilityIdentifier("interface.hide") }
                         if editingModes { Text("Tap an interface to hide or show it. The one in use can’t be hidden.").font(.caption).foregroundStyle(.secondary) }
                         Toggle("Reopen the running app if iOS closes Strata in the background", isOn: $resumeAfterSystemClose).padding(.horizontal, 20).padding(.vertical, 8)
                         VStack(alignment: .leading, spacing: 4) {
                             Toggle("Keep the running app alive in the background", isOn: $keepGuestAlive)
                             Text("Lets you switch to another app and come back without losing progress. Uses more battery; iOS may still close very large games when memory runs out.").font(.caption).foregroundStyle(.secondary)
                         }.padding(.horizontal, 20).padding(.vertical, 8)
-                        NavigationLink { StrataPhoneAppsView() } label: { Label("iPhone Apps", systemImage: "iphone.and.arrow.forward").padding() }
+                        StrataPageLink { StrataPhoneAppsView() } label: { Label("iPhone Apps", systemImage: "iphone.and.arrow.forward").padding() }
                         StrataCreditsButton(location: "interface.about").padding(18).liveBoardGlass(radius: 20)
                     }.padding()
                 }
                 .navigationTitle("Interface")
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { interfacePresented = false } } }
-            }.navigationViewStyle(.stack)
+            }.navigationViewStyle(.stack).strataControllerPanel()
         }
         .sheet(isPresented: $destinationPresented, onDismiss: { sharedModel.selectedTab = .apps; NotificationCenter.default.post(name: LiveBoardControllerInput.resumeNotification, object: nil) }) {
             VStack(spacing: 0) {
@@ -120,7 +123,7 @@ struct LiveBoardRootView: View {
                 case .settings: LCSettingsView()
                 case .apps: EmptyView()
                 }
-            }
+            }.strataControllerPanel(dismiss: { destinationPresented = false })
         }
         .onReceive(NotificationCenter.default.publisher(for: .strataOpenSettings)) { _ in
             NotificationCenter.default.post(name: LiveBoardControllerInput.pauseNotification, object: nil)
@@ -129,6 +132,7 @@ struct LiveBoardRootView: View {
         .fullScreenCover(isPresented: $settingsPresented, onDismiss: { NotificationCenter.default.post(name: LiveBoardControllerInput.resumeNotification, object: nil) }) {
             StrataSettingsApp(openInterface: { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { interfacePresented = true } }, close: { settingsPresented = false })
                 .environmentObject(sharedModel)
+                .strataControllerPanel(dismiss: { settingsPresented = false })
         }
         .onChange(of: sharedModel.selectedTab) { tab in
             if tab != .apps { NotificationCenter.default.post(name: LiveBoardControllerInput.pauseNotification, object: nil) }

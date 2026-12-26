@@ -27,7 +27,8 @@ struct StrataSettingsApp: View {
     @AppStorage(LiveBoardSharedCategories.enabledKey, store: LCUtils.appGroupUserDefault) private var universalCategories = true
     @AppStorage("LiveBoardConsoleSounds", store: LCUtils.appGroupUserDefault) private var sounds = true
     @AppStorage(StrataExternalDisplay.key, store: LCUtils.appGroupUserDefault) private var externalDisplay = true
-    @AppStorage(StrataExternalDisplay.largeKey, store: LCUtils.appGroupUserDefault) private var externalLarge = false
+    @AppStorage(StrataAudio.silentKey, store: LCUtils.appGroupUserDefault) private var respectSilent = false
+    @AppStorage(StrataGameSounds.enabledKey, store: LCUtils.appGroupUserDefault) private var previews = true
     @AppStorage("StrataResumeAfterSystemClose", store: LCUtils.appGroupUserDefault) private var resumeAfterSystemClose = false
     @AppStorage("StrataKeepGuestAlive", store: LCUtils.appGroupUserDefault) private var keepGuestAlive = false
     @AppStorage("StrataSeamlessSwitching", store: LCUtils.appGroupUserDefault) private var seamlessSwitching = true
@@ -128,16 +129,20 @@ struct StrataSettingsApp: View {
         Section("Interface") {
             actionRow("Choose Interface", symbol: "square.grid.3x3.fill", tint: .indigo, id: "settings.interface") { close(); openInterface() }
             Toggle(isOn: Binding(get: { universalCategories }, set: { LiveBoardSharedCategories.setEnabled($0); universalCategories = $0 })) { row("Same categories everywhere", symbol: "tag.fill", tint: .orange) }
-            Toggle(isOn: $sounds) { row("Navigation sounds", symbol: "speaker.wave.2.fill", tint: .pink) }
-            if sounds { StrataSoundSettings() }
+            StrataInterfaceSplitSettings()
             link("switcher")
         }
+        Section {
+            Toggle(isOn: $sounds) { row("Navigation sounds", symbol: "speaker.wave.2.fill", tint: .pink) }
+            if sounds { StrataSoundSettings() }
+            Toggle(isOn: $previews) { row("Game previews", symbol: "music.note", tint: .purple) }
+            Toggle(isOn: $respectSilent) { row("Quiet in silent mode", symbol: "bell.slash.fill", tint: .gray) }
+        } header: { Text("Sound") } footer: { Text("Strata’s sounds use the media volume and play wherever your other sound plays, including a TV or Bluetooth speaker.") }
         Section {
             StrataRotationPicker()
         } footer: { Text("For Cinematic, Big Picture, Switchboard, Shelf and Arcade. Automatic follows your iPhone, including its rotation lock. Apps and iOS Home aren’t affected.") }
         Section {
             Toggle(isOn: Binding(get: { externalDisplay }, set: { externalDisplay = $0; StrataExternalDisplay.shared.settingChanged() })) { row("Strata on external display", symbol: "tv", tint: .blue) }
-            Toggle(isOn: Binding(get: { externalLarge }, set: { externalLarge = $0; StrataExternalDisplay.shared.settingChanged() })) { row("Larger interface (softer picture)", symbol: "textformat.size", tint: .purple) }
         } header: { Text("External Display") } footer: { Text("Only Strata's own screens move to the external display. Apps and games you open are left as they are.\n\n" + StrataExternalDisplay.shared.status) }
         Section("Apps") {
             actionRow("Manage Apps", symbol: "square.stack.3d.up", tint: .blue, id: "settings.manage") { openManagement() }
@@ -191,7 +196,7 @@ struct StrataSettingsApp: View {
                 if chevron { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary) }
             }.contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.strataPlain)
         .accessibilityIdentifier(id)
     }
     private func valueRow(_ title: String, _ value: String) -> some View {
@@ -217,7 +222,7 @@ struct StrataSettingsApp: View {
             .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.strataPlain)
         .accessibilityIdentifier("settings.tile." + entry.id)
     }
 }

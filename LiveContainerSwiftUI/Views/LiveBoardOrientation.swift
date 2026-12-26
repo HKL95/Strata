@@ -25,6 +25,8 @@ enum StrataRotation: String, CaseIterable, Identifiable {
 @MainActor enum LiveBoardOrientation {
     static var mask: UIInterfaceOrientationMask = .allButUpsideDown
     static var owner: UUID?
+    /// When an app last started opening; its rotation must not switch interfaces behind it.
+    static var releasedAt = Date.distantPast
     static func allows(_ mask: UIInterfaceOrientationMask, _ orientation: UIInterfaceOrientation) -> Bool {
         switch orientation {
         case .portrait: return mask.contains(.portrait)
@@ -53,6 +55,7 @@ enum StrataRotation: String, CaseIterable, Identifiable {
     /// Lets an app that is about to open rotate freely.
     static func release(window: UIWindow?) {
         owner = nil
+        releasedAt = Date()
         apply(.allButUpsideDown, window: window)
     }
 }
@@ -124,7 +127,15 @@ struct StrataRotationLock: View {
 struct StrataRotationPicker: View {
     @AppStorage(StrataRotation.key, store: LCUtils.appGroupUserDefault) private var rotation = StrataRotation.automatic
     var body: some View {
-        Picker("Screen rotation", selection: $rotation) { ForEach(StrataRotation.allCases) { Text($0.title).tag($0) } }
+        StrataPicker("Screen rotation", selection: $rotation, options: StrataRotation.allCases) { $0.title }
             .accessibilityIdentifier("strata.rotation")
+    }
+}
+
+extension UIScreen {
+    /// The launcher window's present size, wherever it is shown.
+    @MainActor static var strataLauncherSize: CGSize? {
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+        return (windows.first { $0.isKeyWindow && $0.windowLevel == .normal } ?? windows.first { $0.windowLevel == .normal && $0.bounds.width > 100 })?.bounds.size
     }
 }

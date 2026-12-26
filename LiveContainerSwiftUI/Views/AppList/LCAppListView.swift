@@ -37,7 +37,41 @@ struct AppReplaceOption : Hashable {
 }
 
 struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
-    @AppStorage("LiveBoardMode", store: LCUtils.appGroupUserDefault) private var liveBoardMode = "ios"
+    @AppStorage("LiveBoardMode", store: LCUtils.appGroupUserDefault) private var savedLiveBoardMode = "ios"
+    @AppStorage(StrataInterfaceSplit.key, store: LCUtils.appGroupUserDefault) private var splitInterfaces = false
+    @AppStorage(StrataInterfaceSplit.portraitKey, store: LCUtils.appGroupUserDefault) private var portraitInterface = ""
+    @AppStorage(StrataInterfaceSplit.landscapeKey, store: LCUtils.appGroupUserDefault) private var landscapeInterface = ""
+    @State private var wideScreen = false
+    /// The interface on screen: one for both orientations, or one for each.
+    private var liveBoardMode: String {
+        guard splitInterfaces else { return savedLiveBoardMode }
+        let chosen = wideScreen ? landscapeInterface : portraitInterface
+        return chosen.isEmpty ? savedLiveBoardMode : chosen
+    }
+    /// Waits while an app opens or is open: it may rotate the screen, but the launcher behind it should stay put.
+    private func screenChanged(_ size: CGSize) {
+        guard size.width > 0, size.height > 0 else { return }
+        let wide = size.width > size.height
+        guard wide != wideScreen else { return }
+        // An open panel belongs to the interface under it, so swap once it closes.
+        var open = StrataControllerScope.isOpen
+        if #available(iOS 16.0, *) { open = open || MultitaskDockManager.immersiveOrientationActive }
+        if !open && Date().timeIntervalSince(LiveBoardOrientation.releasedAt) > 6 { wideScreen = wide }
+    }
+    private var orientationReader: some View {
+        GeometryReader { proxy in
+            Color.clear
+                .onAppear { wideScreen = proxy.size.width > proxy.size.height }
+                .onChange(of: proxy.size) { size in
+                    screenChanged(size)
+                    // Look again once an opening app has settled or failed to open.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 6.5) { screenChanged(UIScreen.strataLauncherSize ?? size) }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: LiveBoardControllerInput.resumeNotification)) { _ in
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { screenChanged(UIScreen.strataLauncherSize ?? proxy.size) }
+                }
+        }.ignoresSafeArea()
+    }
     @State private var manageLibrary = false
     private var builtInSideStore: LCAppModel? { LiveBoardBundledApps.sideStore }
     @State var didAppear = false
@@ -153,9 +187,12 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     }
     
     var body: some View {
+        launcherBody.background(orientationReader)
+    }
+    private var launcherBody: some View {
         NavigationView {
             ZStack {
-                NavigationLink(destination: navigateTo, isActive: $isNavigationActive) { EmptyView() }.hidden()
+                NavigationLink(destination: navigateTo?.strataControllerPanel(dismiss: closeNavigationView), isActive: $isNavigationActive) { EmptyView() }.hidden()
                 if liveBoardMode == "switchboard" && !manageLibrary {
                     StrataSwitchboard(apps: launcherApps, launch: { app in Task { await launchFromLiveBoard(app) } }, manage: manageLauncherApp, openInterface: openInterface, openManagement: { manageLibrary = true }, launchWithJIT: { app in Task { await launchFromLiveBoard(app, forceJIT: true) } }, launchMultitask: { app in Task { await launchFromLiveBoard(app, multitask: true) } }, launchInGameMode: { app in Task { await launchFromLiveBoard(app, gameMode: true) } }, launchWithMetalHUD: { app in Task { await launchFromLiveBoard(app, metalHUD: true) } })
                 } else if let style = StrataGalleryStyle(rawValue: liveBoardMode), !manageLibrary {

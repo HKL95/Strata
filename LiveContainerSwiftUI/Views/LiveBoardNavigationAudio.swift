@@ -40,19 +40,17 @@ import AVFoundation
     static let styleKey = "StrataSoundStyle"
     static var style: Style { Style(rawValue: LCUtils.appGroupUserDefault.string(forKey: styleKey) ?? "") ?? .click }
 
-    /// Shared and never disposed with a screen, so a cue still finishes when the screen that played it goes away.
-    private static var sounds: [String: SystemSoundID] = [:]
     private var lastPlay: [Cue: Date] = [:]
 
     func play(_ cue: Cue = .move) {
         guard Date().timeIntervalSince(lastPlay[cue] ?? .distantPast) > 0.06 else { return }
         lastPlay[cue] = Date()
         let style = Self.style
-        if let sound = Self.sounds[style.rawValue + cue.rawValue] ?? Self.load(cue, style: style) { AudioServicesPlaySystemSound(sound) }
+        StrataAudio.shared.cue(style.rawValue + cue.rawValue) { Self.file(cue, style: style) }
     }
     func stop() {}
 
-    static func customURL(_ cue: Cue) -> URL {
+    nonisolated static func customURL(_ cue: Cue) -> URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Sounds", isDirectory: true).appendingPathComponent("\(cue.rawValue).wav")
     }
@@ -83,22 +81,19 @@ import AVFoundation
         forget(cue)
     }
     private static func forget(_ cue: Cue) {
-        if let sound = sounds.removeValue(forKey: Style.custom.rawValue + cue.rawValue) { AudioServicesDisposeSystemSoundID(sound) }
+        StrataAudio.shared.forget(Style.custom.rawValue + cue.rawValue)
     }
 
-    private static func load(_ cue: Cue, style: Style) -> SystemSoundID? {
+    nonisolated private static func file(_ cue: Cue, style: Style) -> URL? {
         var url = customURL(cue)
         // A cue without an imported file falls back to the classic click.
         if style != .custom || !FileManager.default.fileExists(atPath: url.path) {
             url = FileManager.default.temporaryDirectory.appendingPathComponent("Strata-Cue-\(style.rawValue)-\(cue.rawValue).wav")
             do { try synthesize(cue, style: style).write(to: url, options: .atomic) } catch { return nil }
         }
-        var sound: SystemSoundID = 0
-        guard AudioServicesCreateSystemSoundID(url as CFURL, &sound) == kAudioServicesNoError else { return nil }
-        sounds[style.rawValue + cue.rawValue] = sound
-        return sound
+        return url
     }
-    private static func synthesize(_ cue: Cue, style: Style) -> Data {
+    nonisolated private static func synthesize(_ cue: Cue, style: Style) -> Data {
         let (from, to, seconds) = cue.shape
         let voice = style.voice
         let rate = 44100.0, count = Int(rate * seconds * voice.length)

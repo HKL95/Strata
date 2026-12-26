@@ -6,7 +6,7 @@ import GameController
 final class LiveBoardControllerInput: ObservableObject {
     static let pauseNotification = Notification.Name("LiveBoardPauseController")
     static let resumeNotification = Notification.Name("LiveBoardResumeController")
-    enum Command: Equatable { case left, right, up, down, confirm, back, details, favorite, previousSection, nextSection }
+    enum Command: Equatable { case left, right, up, down, confirm, back, details, favorite, previousSection, nextSection, menu }
     @Published private(set) var connected = false
     @Published private(set) var confirmSymbol = "a.circle"
     @Published private(set) var detailsSymbol = "x.circle"
@@ -23,7 +23,7 @@ final class LiveBoardControllerInput: ObservableObject {
     private var heldDirection: Command?
 
     func start() {
-        guard !Self.suspended else { return }
+        guard !Self.suspended, StrataControllerScope.allows(self) else { return }
         Self.current = self
         guard !active else {
             for controller in GCController.controllers() { attach(controller) }
@@ -99,7 +99,7 @@ final class LiveBoardControllerInput: ObservableObject {
         else if element === profile.buttonY, profile.buttonY.isPressed { onCommand?(.favorite) }
         else if element === profile.leftShoulder, profile.leftShoulder.isPressed { onCommand?(.previousSection) }
         else if element === profile.rightShoulder, profile.rightShoulder.isPressed { onCommand?(.nextSection) }
-        else if element === profile.buttonMenu, profile.buttonMenu.isPressed { onCommand?(.details) }
+        else if element === profile.buttonMenu, profile.buttonMenu.isPressed { onCommand?(.menu) }
     }
     private func updateDirection(x: Float, y: Float) {
         let direction: Command?
