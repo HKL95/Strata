@@ -38,10 +38,14 @@ struct StrataSoundSettings: View {
 }
 
 /// Whether Strata's sounds obey the iPhone's silent mode.
-struct StrataSoundModePicker: View {
+struct StrataSoundModeToggle: View {
     @AppStorage(StrataAudio.silentKey, store: LCUtils.appGroupUserDefault) private var followsSilentMode = false
     var body: some View {
-        StrataPicker("Sound", selection: $followsSilentMode, options: [false, true]) { $0 ? "Follow silent mode" : "Always play" }
-            .accessibilityIdentifier("sound.mode")
+        Toggle(isOn: Binding(get: { !followsSilentMode }, set: { followsSilentMode = !$0 })) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Always play sound")
+                Text(followsSilentMode ? "Off: follows your iPhone’s silent mode" : "On: plays even in silent mode").font(.caption).foregroundStyle(.secondary)
+            }
+        }.accessibilityIdentifier("sound.mode")
     }
 }

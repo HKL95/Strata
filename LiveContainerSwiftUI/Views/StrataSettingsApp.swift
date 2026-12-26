@@ -132,11 +132,11 @@ struct StrataSettingsApp: View {
             link("switcher")
         }
         Section {
-            StrataSoundModePicker()
+            StrataSoundModeToggle()
             Toggle(isOn: $sounds) { row("Navigation sounds", symbol: "speaker.wave.2.fill", tint: .pink) }
             if sounds { StrataSoundSettings() }
             Toggle(isOn: $previews) { row("Game previews", symbol: "music.note", tint: .purple) }
-        } header: { Text("Sound") } footer: { Text("Follow silent mode: no Strata sounds while your iPhone is on silent. Always play: sounds at the media volume, even on silent. Your games’ own sound isn’t affected.") }
+        } header: { Text("Sound") } footer: { Text("These are Strata’s own sounds, at the media volume. Your games’ sound isn’t affected.") }
         Section {
             StrataRotationPicker()
         } footer: { Text("For Cinematic, Big Picture, Switchboard, Shelf and Arcade. Automatic follows your iPhone, including its rotation lock. Apps and iOS Home aren’t affected.") }

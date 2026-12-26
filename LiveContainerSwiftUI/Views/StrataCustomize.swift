@@ -236,7 +236,7 @@ struct StrataCustomizeView<Advanced: View>: View {
                 }
                 Section("Interface") { StrataInterfaceSplitSettings() }
                 Section("Sound") {
-                    StrataSoundModePicker()
+                    StrataSoundModeToggle()
                     Toggle("Navigation sounds", isOn: $sounds)
                     Toggle("Game previews", isOn: $previews)
                 }
