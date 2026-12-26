@@ -74,6 +74,8 @@ jobs:
           name: ${{ env.archive_path }}.xcarchive.tar
           path: ${{ env.archive_path }}.xcarchive.tar
       - name: Create IPA
+        # normally about 8 minutes; stop a stuck machine early instead of waiting an hour
+        timeout-minutes: 20
         run: |
           sh .github/build_github.sh
 
