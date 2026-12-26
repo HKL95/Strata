@@ -133,6 +133,9 @@ struct StrataSettingsApp: View {
             link("switcher")
         }
         Section {
+            StrataRotationPicker()
+        } footer: { Text("For Cinematic, Big Picture, Switchboard, Shelf and Arcade. Automatic follows your iPhone, including its rotation lock. Apps and iOS Home aren’t affected.") }
+        Section {
             Toggle(isOn: Binding(get: { externalDisplay }, set: { externalDisplay = $0; StrataExternalDisplay.shared.settingChanged() })) { row("Strata on external display", symbol: "tv", tint: .blue) }
             Toggle(isOn: Binding(get: { externalLarge }, set: { externalLarge = $0; StrataExternalDisplay.shared.settingChanged() })) { row("Larger interface (softer picture)", symbol: "textformat.size", tint: .purple) }
         } header: { Text("External Display") } footer: { Text("Only Strata's own screens move to the external display. Apps and games you open are left as they are.\n\n" + StrataExternalDisplay.shared.status) }

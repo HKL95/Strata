@@ -44,7 +44,7 @@ struct StrataSwitchboard: View {
             // needed to keep the selection visible, so tiles run off the screen edge instead of being clipped
             // inside an inset page.
             let margin = max(28, geo.safeAreaInsets.leading + 20)
-            let tile = max(96, min(geo.size.height * 0.46, 300))
+            let tile = max(96, min(geo.size.height * 0.46, geo.size.width * 0.62, 300))
             let items = filtered
             let state = library
             ZStack {
@@ -88,7 +88,7 @@ struct StrataSwitchboard: View {
                 }
             }
         }.foregroundStyle(.white)
-        .background(LiveBoardOrientationLock(mask: .landscape))
+        .background(StrataRotationLock())
         .onAppear { visible = true; selectedKey = filtered.first.map(liveBoardAppKey) ?? ""; bind() }
         .onDisappear { visible = false; controller.stop(); audio.stop() }
         .onChange(of: category) { _ in if sounds && phase == .active { audio.play() } }

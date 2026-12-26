@@ -24,13 +24,19 @@ import AVFoundation
     }
     init() { cache.totalCostLimit = 64 * 1024 * 1024; reloadFromDisk() }
     func reloadFromDisk() {
+        // Coming back to Strata with nothing changed keeps the decoded images, so nothing reloads or flickers.
+        let previous = mappingCache
         mappingCache = nil
+        if let loadedAt, let previous, previous == mappings, loadedAt == folderDate { return }
         if let migrated = try? files.migrate(mappings) {
             defaults.set(migrated, forKey: "LiveBoardConsoleArtwork"); mappingCache = migrated
         }
         writeIndex()
         cache.removeAllObjects(); requests.removeAll(); missing.removeAll(); revision += 1
+        loadedAt = folderDate
     }
+    private var loadedAt: Date?
+    private var folderDate: Date? { (try? FileManager.default.attributesOfItem(atPath: files.directory.path))?[.modificationDate] as? Date }
     private func writeIndex() {
         guard let data = try? JSONSerialization.data(withJSONObject: mappings, options: [.prettyPrinted, .sortedKeys]) else { return }
         try? data.write(to: files.directory.appendingPathComponent("Artwork Index.json"), options: .atomic)
@@ -64,9 +70,17 @@ import AVFoundation
             self.requests[id] = nil
             if let image { self.cache.setObject(image, forKey: id as NSString, cost: Int(image.size.width * image.size.height * 4)) }
             else { self.missing.insert(id) }
-            self.revision += 1
+            self.publishSoon()
         }
         return nil
+    }
+
+    /// Neighbouring covers finish decoding together; redraw once for all of them.
+    private var publishing = false
+    private func publishSoon() {
+        guard !publishing else { return }
+        publishing = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) { [weak self] in self?.publishing = false; self?.revision += 1 }
     }
 
     /// Cache-only lookup; never starts a decode. Used for same-frame fallbacks.

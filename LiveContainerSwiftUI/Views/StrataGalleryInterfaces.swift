@@ -109,7 +109,7 @@ struct StrataGalleryScreen: View {
         }
         .foregroundStyle(.white)
         .preferredColorScheme(.dark)
-        .background(LiveBoardOrientationLock(mask: .landscape))
+        .background(StrataRotationLock())
         .onAppear { visible = true; if !filtered.contains(where: { liveBoardAppKey($0) == selectedKey }) { selectedKey = filtered.first.map(liveBoardAppKey) ?? "" }; prefetch(); bind() }
         .onDisappear { visible = false; controller.stop(); audio.stop() }
         .onChange(of: selectedKey) { _ in if sounds && phase == .active { audio.play() }; prefetch() }
@@ -240,14 +240,31 @@ struct StrataGalleryScreen: View {
         .onChange(of: gradientColors?.description) { _ in if let next = gradientColors { lastGradient = next } }
         .onAppear { if let next = gradientColors { lastGradient = next } }
     }
-    private func header(_ geo: GeometryProxy, tabs: Bool) -> some View {
-        HStack(alignment: .center, spacing: 12) {
+    @ViewBuilder private func header(_ geo: GeometryProxy, tabs: Bool) -> some View {
+        if geo.size.height > geo.size.width { tallHeader(tabs: tabs) } else { wideHeader(geo, tabs: tabs) }
+    }
+    private func tallHeader(tabs: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack { clock(.subheadline); Spacer(minLength: 8); toolbarButtons }
             if let app = selected {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(customization.name(app)).font(.title3.weight(.bold)).lineLimit(1).minimumScaleFactor(0.7).accessibilityIdentifier("gallery.selected.title")
-                    Text(categoryName(app) + " · \(selectedIndex + 1) of \(filtered.count)").font(.caption).foregroundStyle(.white.opacity(0.7))
+                HStack(spacing: 12) {
+                    headerTitle(app)
+                    Spacer(minLength: 8)
+                    playButtons(app, compact: true)
                 }
             }
+            if tabs { categoryTabs(selectedStyle: true) }
+        }.padding(.horizontal, 16)
+    }
+    private func headerTitle(_ app: LCAppModel) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(customization.name(app)).font(.title3.weight(.bold)).lineLimit(1).minimumScaleFactor(0.7).accessibilityIdentifier("gallery.selected.title")
+            Text(categoryName(app) + " · \(selectedIndex + 1) of \(filtered.count)").font(.caption).foregroundStyle(.white.opacity(0.7))
+        }
+    }
+    private func wideHeader(_ geo: GeometryProxy, tabs: Bool) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            if let app = selected { headerTitle(app) }
             if tabs { categoryTabs(selectedStyle: true).frame(maxWidth: geo.size.width * 0.4) }
             Spacer(minLength: 8)
             if let app = selected { playButtons(app, compact: true) }
@@ -255,19 +272,19 @@ struct StrataGalleryScreen: View {
             clock(.subheadline).padding(.leading, 6)
         }
     }
-    /// Eight columns across the whole screen width, including the landscape safe-area margins.
-    private static let gridColumnCount = 8
+    /// Eight columns across the whole screen width, including the landscape safe-area margins; fewer in portrait.
+    private func columnCount(_ geo: GeometryProxy) -> Int { geo.size.height > geo.size.width ? (style == .shelf ? 3 : 4) : 8 }
     private func cellWidth(_ geo: GeometryProxy, spacing: CGFloat) -> CGFloat {
         let fullWidth = geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing
-        return max(40, (fullWidth - 32 - spacing * CGFloat(Self.gridColumnCount - 1)) / CGFloat(Self.gridColumnCount))
+        return max(40, (fullWidth - 32 - spacing * CGFloat(columnCount(geo) - 1)) / CGFloat(columnCount(geo)))
     }
     private func fullGrid<Cell: View>(_ geo: GeometryProxy, spacing: CGFloat, @ViewBuilder cell: @escaping (LCAppModel, Bool) -> Cell) -> some View {
         let fullWidth = geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing
         let width = cellWidth(geo, spacing: spacing)
-        let items = filtered, state = library
+        let items = filtered, state = library, columns = columnCount(geo)
         return ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(width), spacing: spacing), count: Self.gridColumnCount), alignment: .center, spacing: spacing + 4) {
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(width), spacing: spacing), count: columns), alignment: .center, spacing: spacing + 4) {
                     ForEach(items, id: \.self) { app in
                         tileButton(app, visible: items, state: state) { cell(app, liveBoardAppKey(app) == selectedKey) }
                     }
@@ -278,7 +295,8 @@ struct StrataGalleryScreen: View {
             .frame(width: fullWidth)
             .ignoresSafeArea(.container, edges: .horizontal)
             .onChange(of: selectedKey) { key in withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { proxy.scrollTo(key, anchor: .center) } }
-            .onAppear { gridColumns = Self.gridColumnCount }
+            .onAppear { gridColumns = columns }
+            .onChange(of: columns) { gridColumns = $0 }
         }
     }
 
