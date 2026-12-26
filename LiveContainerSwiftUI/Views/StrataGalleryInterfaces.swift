@@ -138,14 +138,6 @@ struct StrataGalleryScreen: View {
                 StrataArrangeMenus(app: app, visible: items, all: apps, categories: state.categories, current: state.assignments[key]) { value in update { $0.assignments[key] = value } }
             }
     }
-    private func clock(_ font: Font = .headline) -> some View {
-        HStack(spacing: 10) {
-            StrataRefreshBadge()
-            Text(Date(), style: .time).monospacedDigit()
-            Image(systemName: "wifi")
-            Image(systemName: "battery.75percent")
-        }.font(font)
-    }
     private func categoryTabs(selectedStyle: Bool = false) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: selectedStyle ? 8 : 20) {
@@ -226,7 +218,7 @@ struct StrataGalleryScreen: View {
     }
     private func tallHeader(tabs: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack { clock(.subheadline); Spacer(minLength: 8); toolbarButtons }
+            HStack { StrataStatusPill(); Spacer(minLength: 8); toolbarButtons }
             if let app = selected {
                 HStack(spacing: 12) {
                     headerTitle(app)
@@ -263,7 +255,7 @@ struct StrataGalleryScreen: View {
             Spacer(minLength: 8)
             if let app = selected { playButtons(app, compact: true) }
             toolbarButtons.padding(.leading, 6)
-            clock(.subheadline).padding(.leading, 6)
+            StrataStatusPill().padding(.leading, 6)
         }
     }
     /// Eight columns across the whole screen width, including the landscape safe-area margins; fewer in portrait.

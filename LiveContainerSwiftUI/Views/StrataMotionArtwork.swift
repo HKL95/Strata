@@ -3,26 +3,6 @@ import PhotosUI
 import ImageIO
 import UniformTypeIdentifiers
 
-/// Date, time and battery for the Cinematic and Big Picture top bar.
-struct StrataStatusClock: View {
-    var body: some View {
-        TimelineView(.periodic(from: Date(), by: 5)) { context in
-            HStack(spacing: 10) {
-                Text(context.date, format: .dateTime.weekday(.abbreviated).day().month(.abbreviated))
-                    .foregroundStyle(.white.opacity(0.7))
-                Text(context.date, format: .dateTime.hour().minute()).fontWeight(.semibold).monospacedDigit()
-                if UIDevice.current.batteryLevel >= 0 {
-                    Label("\(Int((UIDevice.current.batteryLevel * 100).rounded()))%", systemImage: UIDevice.current.batteryState == .charging ? "battery.100.bolt" : "battery.100")
-                        .foregroundStyle(.white.opacity(0.7))
-                }
-            }
-            .font(.system(size: 13)).lineLimit(1).fixedSize()
-        }
-        .onAppear { UIDevice.current.isBatteryMonitoringEnabled = true }
-        .accessibilityIdentifier("console.clock")
-    }
-}
-
 /// Muted, looping GIF or video artwork.
 struct StrataMotionView: View {
     let url: URL
@@ -129,25 +109,42 @@ struct StrataArtworkPicker: UIViewControllerRepresentable {
 /// Read from disk once; reading it on every redraw made navigation stutter.
 private var cachedExpiry = StrataRefreshExpiry.installedExpiry()
 
-/// Days left before the signing profile expires and Strata has to be refreshed.
-struct StrataRefreshBadge: View {
+/// Days until Strata needs a refresh, date, time and battery in one small pill.
+struct StrataStatusPill: View {
     @State private var expiry = cachedExpiry
     var body: some View {
-        if let expiry {
-            TimelineView(.periodic(from: Date(), by: 60)) { context in
-                let seconds = expiry.timeIntervalSince(context.date)
-                let days = Int(seconds / 86400)
-                let text = seconds <= 0 ? "Expired" : days >= 1 ? "\(days)d left" : "\(max(1, Int(seconds / 3600)))h left"
-                Label(text, systemImage: "arrow.triangle.2.circlepath")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(seconds <= 2 * 86400 ? Color.orange : .white.opacity(0.7))
-                    .lineLimit(1).fixedSize()
-                    .accessibilityLabel("Refresh: " + text)
-                    .accessibilityIdentifier("strata.refreshDays")
+        TimelineView(.periodic(from: Date(), by: 10)) { context in
+            HStack(spacing: 7) {
+                if let expiry { refresh(expiry.timeIntervalSince(context.date)) }
+                Text(context.date, format: .dateTime.day().month(.abbreviated)).foregroundStyle(.white.opacity(0.6))
+                Text(context.date, style: .time).fontWeight(.semibold)
+                if UIDevice.current.batteryLevel >= 0 { battery }
             }
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-                cachedExpiry = StrataRefreshExpiry.installedExpiry(); self.expiry = cachedExpiry
-            }
+            .font(.system(size: 11, weight: .medium)).monospacedDigit().foregroundStyle(.white.opacity(0.9))
+            .lineLimit(1).fixedSize()
+            .padding(.horizontal, 9).frame(height: 22)
+            .background(Color.white.opacity(0.1), in: Capsule())
         }
+        .onAppear { UIDevice.current.isBatteryMonitoringEnabled = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            cachedExpiry = StrataRefreshExpiry.installedExpiry(); expiry = cachedExpiry
+        }
+        .accessibilityElement(children: .combine).accessibilityIdentifier("strata.status")
+    }
+    private func refresh(_ seconds: TimeInterval) -> some View {
+        let days = Int(seconds / 86400), hours = max(1, Int(seconds / 3600))
+        let text = seconds <= 0 ? "!" : days >= 1 ? "\(days)d" : "\(hours)h"
+        return HStack(spacing: 2) { Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 9, weight: .semibold)); Text(text) }
+            .foregroundStyle(seconds <= 2 * 86400 ? Color.orange : .white.opacity(0.6))
+            .accessibilityElement(children: .ignore).accessibilityLabel(seconds <= 0 ? "Refresh expired" : "Refresh in \(text)")
+            .accessibilityIdentifier("strata.refreshDays")
+    }
+    private var battery: some View {
+        let level = UIDevice.current.batteryLevel, state = UIDevice.current.batteryState
+        let charging = state == .charging || state == .full
+        let step = level > 0.87 ? 100 : level > 0.62 ? 75 : level > 0.37 ? 50 : level > 0.12 ? 25 : 0
+        return Image(systemName: charging ? "battery.100.bolt" : "battery.\(step)").font(.system(size: 13))
+            .foregroundStyle(charging ? Color.green : level <= 0.2 ? .red : .white.opacity(0.8))
+            .accessibilityLabel("Battery \(Int((level * 100).rounded())) percent")
     }
 }

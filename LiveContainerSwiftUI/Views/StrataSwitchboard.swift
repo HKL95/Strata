@@ -205,10 +205,7 @@ struct StrataSwitchboard: View {
         HStack(spacing: 14) {
             Text("STRATA").font(.headline.weight(.semibold)).tracking(1.5)
             Spacer()
-            StrataRefreshBadge()
-            Text(Date(), style: .time).font(.headline.monospacedDigit())
-            Image(systemName: "wifi")
-            Image(systemName: UIDevice.current.batteryState == .charging ? "battery.100percent.bolt" : "battery.75percent")
+            StrataStatusPill()
         }.font(.headline)
     }
     private var categoryStrip: some View {

@@ -126,7 +126,6 @@ struct LiveBoardConsoleScreen: View {
                         .transition(.opacity)
                 }
                 VStack(alignment: .leading, spacing: 0) {
-                    if !landscape { HStack { StrataRefreshBadge(); Spacer(minLength: 8); StrataStatusClock() }.frame(height: 24).strataOccupied().padding(.top, 4) }
                     header(landscape: landscape).strataOccupied().padding(.top, 4).opacity(editing ? 0.15 : 1).allowsHitTesting(!editing)
                     categoryTabs.strataOccupied().padding(.bottom, 4).opacity(editing ? 0.15 : 1).allowsHitTesting(!editing)
                     if !bigPicture { placedRail(geometry, landscape: landscape, scale: iconScale).padding(.top, 4).zIndex(1) }
@@ -298,7 +297,6 @@ struct LiveBoardConsoleScreen: View {
                 }.accessibilityIdentifier(index == 0 ? "console.library" : "console.favorites")
             }
             Spacer(minLength: 0)
-            if landscape { StrataRefreshBadge(); StrataStatusClock() }
             Button { openSearch() } label: { Image(systemName: "magnifyingglass").frame(width: 36, height: 36) }.accessibilityLabel("Search").accessibilityIdentifier("console.search")
             Button { controller.stop(); openManagement() } label: {
                 Image(systemName: "square.grid.2x2").frame(width: 36, height: 36)
@@ -345,6 +343,8 @@ struct LiveBoardConsoleScreen: View {
                     }
                 }
             }
+            // Shares the category line instead of taking one of its own.
+            StrataStatusPill()
         }.buttonStyle(.plain).frame(height: 28)
             .animation(motion(.easeOut(duration: 0.18)), value: section)
     }
