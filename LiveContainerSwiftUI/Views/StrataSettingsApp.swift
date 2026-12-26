@@ -132,10 +132,10 @@ struct StrataSettingsApp: View {
             link("switcher")
         }
         Section {
+            StrataSoundModePicker()
             Toggle(isOn: $sounds) { row("Navigation sounds", symbol: "speaker.wave.2.fill", tint: .pink) }
             if sounds { StrataSoundSettings() }
             Toggle(isOn: $previews) { row("Game previews", symbol: "music.note", tint: .purple) }
-            StrataSoundModePicker()
         } header: { Text("Sound") } footer: { Text("Follow silent mode: no Strata sounds while your iPhone is on silent. Always play: sounds at the media volume, even on silent. Your games’ own sound isn’t affected.") }
         Section {
             StrataRotationPicker()

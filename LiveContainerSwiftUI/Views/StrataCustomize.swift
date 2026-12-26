@@ -236,9 +236,9 @@ struct StrataCustomizeView<Advanced: View>: View {
                 }
                 Section("Interface") { StrataInterfaceSplitSettings() }
                 Section("Sound") {
+                    StrataSoundModePicker()
                     Toggle("Navigation sounds", isOn: $sounds)
                     Toggle("Game previews", isOn: $previews)
-                    StrataSoundModePicker()
                 }
                 Section {
                     StrataPageLink {
