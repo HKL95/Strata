@@ -281,7 +281,17 @@ class AppInfoProvider {
     }
 
     public var keyWindow: UIWindow? {
-        (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.windows.first
+        // With an external display there are several scenes, and its window is never key.
+        var fallback: UIWindow?
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            for window: UIWindow in scene.windows {
+                if window.isHidden || window.windowLevel != UIWindow.Level.normal || window.rootViewController == nil { continue }
+                if window.accessibilityIdentifier == "strata.externalCover" { continue }
+                if window.isKeyWindow { return window }
+                if fallback == nil { fallback = window }
+            }
+        }
+        return fallback
     }
 
     public var safeAreaInsets: UIEdgeInsets {
@@ -614,7 +624,7 @@ class AppInfoProvider {
     
     // Find and bring corresponding multitask view to front
     func bringMultitaskViewToFront(uuid: String, from center: CGPoint? = nil) -> Bool {
-        guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene else {
+        guard let windowScene = keyWindow?.windowScene else {
             return false
         }
 

@@ -44,12 +44,30 @@ struct LiveBoardRootView: View {
     @AppStorage("StrataResumeAfterSystemClose", store: LCUtils.appGroupUserDefault) private var resumeAfterSystemClose = false
     @AppStorage("StrataKeepGuestAlive", store: LCUtils.appGroupUserDefault) private var keepGuestAlive = false
     @State private var destinationPresented = false
+    @AppStorage("StrataHiddenInterfaces", store: LCUtils.appGroupUserDefault) private var hiddenModes = ""
+    @State private var editingModes = false
+
+    private var hidden: Set<String> { Set(hiddenModes.split(separator: ",").map(String.init)) }
+    private var listedModes: [LiveBoardMode] {
+        if editingModes { return LiveBoardMode.allCases }
+        return LiveBoardMode.allCases.filter { mode == $0.rawValue || !hidden.contains($0.rawValue) }
+    }
+    private func mark(_ option: LiveBoardMode) -> String {
+        if mode == option.rawValue { return "checkmark.circle.fill" }
+        if !editingModes { return "circle" }
+        return hidden.contains(option.rawValue) ? "eye.slash" : "eye"
+    }
+    private func toggleHidden(_ id: String) {
+        var next = hidden
+        if next.remove(id) == nil { next.insert(id) }
+        hiddenModes = next.sorted().joined(separator: ",")
+    }
 
     var body: some View {
         LCAppListView(openInterface: { interfacePresented = true })
         .onAppear { if mode == "dashboard" || mode == "spotlight" { mode = "cinematic" }; StrataMemoryOverlay.shared.apply() }
         .preferredColorScheme(.dark)
-        .sheet(isPresented: $interfacePresented, onDismiss: { NotificationCenter.default.post(name: LiveBoardControllerInput.resumeNotification, object: nil) }) {
+        .sheet(isPresented: $interfacePresented, onDismiss: { editingModes = false; NotificationCenter.default.post(name: LiveBoardControllerInput.resumeNotification, object: nil) }) {
             NavigationView {
                 ScrollView {
                     VStack(spacing: 16) {
@@ -57,8 +75,11 @@ struct LiveBoardRootView: View {
                             Label("Settings", systemImage: "gearshape.fill").font(.headline).frame(maxWidth: .infinity, alignment: .leading).padding(20)
                                 .background(Color.white.opacity(0.08)).clipShape(RoundedRectangle(cornerRadius: 24))
                         }.buttonStyle(.plain).accessibilityIdentifier("interface.settings")
-                        ForEach(LiveBoardMode.allCases) { option in
-                            Button { mode = option.rawValue } label: {
+                        ForEach(listedModes) { option in
+                            Button {
+                                if !editingModes { mode = option.rawValue }
+                                else if mode != option.rawValue { toggleHidden(option.rawValue) }
+                            } label: {
                                 HStack(spacing: 16) {
                                     Image(systemName: option.symbol).font(.title).frame(width: 48)
                                     VStack(alignment: .leading, spacing: 6) {
@@ -66,7 +87,7 @@ struct LiveBoardRootView: View {
                                         Text(option.detail).font(.subheadline).foregroundStyle(.secondary)
                                     }
                                     Spacer()
-                                    Image(systemName: mode == option.rawValue ? "checkmark.circle.fill" : "circle")
+                                    Image(systemName: mark(option))
                                         .foregroundStyle(.blue)
                                 }.padding(20)
                                     .background(Color.white.opacity(mode == option.rawValue ? 0.12 : 0.05))
@@ -74,6 +95,9 @@ struct LiveBoardRootView: View {
                             }.buttonStyle(.plain)
                                 .accessibilityAddTraits(mode == option.rawValue ? .isSelected : [])
                         }
+                        Button(editingModes ? "Finish hiding" : "Hide interfaces…") { editingModes.toggle() }
+                            .accessibilityIdentifier("interface.hide")
+                        if editingModes { Text("Tap an interface to hide or show it. The one in use can’t be hidden.").font(.caption).foregroundStyle(.secondary) }
                         Toggle("Reopen the running app if iOS closes Strata in the background", isOn: $resumeAfterSystemClose).padding(.horizontal, 20).padding(.vertical, 8)
                         VStack(alignment: .leading, spacing: 4) {
                             Toggle("Keep the running app alive in the background", isOn: $keepGuestAlive)
