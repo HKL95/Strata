@@ -3,11 +3,13 @@ import UIKit
 
 /// Test version. Declaring an external display scene in Info.plist also affected launched apps, so this
 /// moves Strata's own window with the older UIScreen API, which runs only inside Strata's process.
-@MainActor final class StrataExternalDisplay {
+@MainActor final class StrataExternalDisplay: ObservableObject {
     static let shared = StrataExternalDisplay()
     static let key = "StrataExternalDisplay"
     /// Bigger controls on the TV at the cost of sharpness.
     static let largeKey = "StrataExternalDisplayLarge"
+    /// A display is connected but Strata is on the iPhone.
+    @Published private(set) var canSend = false
 
     private var moved: [(window: UIWindow, scene: UIWindowScene?, frame: CGRect)] = []
     private var remote: UIWindow?
@@ -40,7 +42,12 @@ import UIKit
         appRequested = Date()
         restore()
     }
-    func showOnPhone() { keepOnPhone = true; restore() }
+    func showOnPhone() { keepOnPhone = true; restore(); publish() }
+    func showOnExternal() { keepOnPhone = false; appRequested = nil; result = "not tried"; follow() }
+    private func publish() {
+        let next = enabled && external != nil && moved.isEmpty
+        if canSend != next { canSend = next }
+    }
     func settingChanged() {
         keepOnPhone = false; result = "not tried"
         if let external { moved.forEach { fit($0.window, to: external) } }
@@ -65,6 +72,7 @@ import UIKit
         return visible(window)
     }
     private func follow() {
+        defer { publish() }
         guard let external, enabled, !keepOnPhone else { restore(); return }
         if appOnScreen { appRequested = nil; restore(); return }
         if let requested = appRequested, Date().timeIntervalSince(requested) < 8 { return }
@@ -137,6 +145,32 @@ private final class StrataRemoteController: UIViewController {
     override var prefersStatusBarHidden: Bool { true }
     override var prefersHomeIndicatorAutoHidden: Bool { true }
 
+    private var texts: [UIView] = []
+    private var asleep = false
+    /// The touch that wakes the screen does nothing else.
+    private var waking = false
+    private var sleepTimer: DispatchWorkItem?
+
+    private func stayAwake() {
+        sleepTimer?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.asleep = true
+            UIView.animate(withDuration: 0.4) { self?.texts.forEach { $0.alpha = 0 } }
+        }
+        sleepTimer = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: work)
+    }
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        super.touchesBegan(touches, with: event)
+        if asleep {
+            asleep = false; waking = true
+            texts.forEach { $0.alpha = 1 }
+        } else if event?.allTouches?.allSatisfy({ $0.phase == .began }) == true {
+            waking = false
+        }
+        stayAwake()
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
@@ -170,6 +204,8 @@ private final class StrataRemoteController: UIViewController {
             item.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(item)
         }
+        texts = [hint, show]
+        stayAwake()
         NSLayoutConstraint.activate([
             hint.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             hint.centerYAnchor.constraint(equalTo: view.centerYAnchor),
@@ -178,7 +214,10 @@ private final class StrataRemoteController: UIViewController {
             show.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -20),
         ])
     }
-    private func send(_ command: LiveBoardControllerInput.Command) { LiveBoardControllerInput.current?.onCommand?(command) }
+    private func send(_ command: LiveBoardControllerInput.Command) {
+        guard !waking else { return }
+        LiveBoardControllerInput.current?.onCommand?(command)
+    }
     @objc private func swiped(_ gesture: UISwipeGestureRecognizer) {
         switch gesture.direction {
         case .left: send(.left)

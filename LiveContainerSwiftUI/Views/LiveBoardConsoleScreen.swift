@@ -25,6 +25,7 @@ struct LiveBoardConsoleScreen: View {
     }
     @State private var jitSetup = false
     @State private var addingGame = false
+    @ObservedObject private var display = StrataExternalDisplay.shared
     @AppStorage("LiveBoardFavorites", store: LCUtils.appGroupUserDefault) private var favorites = "[]"
     @AppStorage("LiveBoardCategories", store: LCUtils.appGroupUserDefault) private var categories = "{}"
     @AppStorage("darkModeIcon", store: LCUtils.appGroupUserDefault) private var darkIcons = false
@@ -280,6 +281,7 @@ struct LiveBoardConsoleScreen: View {
                     .overlay(Circle().stroke(navigation.focus == .header && navigation.headerIndex == 2 ? .white : .clear, lineWidth: 2))
             }.accessibilityLabel("Manage apps").accessibilityIdentifier("console.manage")
             Menu {
+                if display.canSend { Button("Show on external display", systemImage: "tv") { display.showOnExternal() }.accessibilityIdentifier("console.externalDisplay") }
                 Button("Add game", systemImage: "plus.circle") { controller.stop(); addingGame = true }.accessibilityIdentifier("console.addGame")
                 Button("Customize layout", systemImage: "slider.horizontal.3") { controller.stop(); layoutSettings = true }.accessibilityIdentifier("console.layout")
                 Button("Categories & visibility", systemImage: "tag") { controller.stop(); managingCategories = true }.accessibilityIdentifier("console.categories.manage")

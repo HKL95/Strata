@@ -24,6 +24,13 @@ struct LiveBoardHomeScreen: View {
     @State private var appearanceApp: LiveBoardAppearanceSelection?
     @State private var jitSetup = false
     @State private var addingGame = false
+    @ObservedObject private var display = StrataExternalDisplay.shared
+    /// Adds the way back to the external display, only while one is connected and unused.
+    private func withExternalDisplay(_ tools: [StrataToolsPage.Tool]) -> [StrataToolsPage.Tool] {
+        guard display.canSend else { return tools }
+        let send = StrataToolsPage.Tool(id: "external", title: "External display", detail: "Show Strata on the TV", symbol: "tv", action: { display.showOnExternal() })
+        return [send] + tools
+    }
     @State private var storageSetup = false
     @State private var memorySetup = false
     @State private var refreshSetup = false
@@ -559,7 +566,7 @@ struct LiveBoardHomeScreen: View {
     }
 
     private var controls: some View {
-        StrataToolsPage(tools: [
+        StrataToolsPage(tools: withExternalDisplay([
             .init(id: "runtimes", title: "Runtime Manager", detail: "Guests · Files · Backups · Signing", symbol: "shippingbox.fill", action: { runtimeSetup = true }),
             .init(id: "interface", title: "Interface", detail: "iOS Home Screen", symbol: "square.grid.3x3.fill", action: openInterface),
             .init(id: "refresh", title: "Automatic refresh", detail: toolsRefresh.enabled ? "Every \(toolsRefresh.days) days · SideStore" : "Schedule & refresh apps", symbol: "arrow.triangle.2.circlepath", action: { refreshSetup = true }),
@@ -573,7 +580,7 @@ struct LiveBoardHomeScreen: View {
             .init(id: "jit", title: "JIT", detail: "Setup & providers", symbol: "bolt.fill", action: { jitSetup = true }),
             .init(id: "storage", title: "Storage", detail: toolsStorageDetail, symbol: "internaldrive", disabled: secondaryInstance, action: { storageSetup = true }),
             .init(id: "memory", title: "Memory", detail: toolsMemoryDetail, symbol: "memorychip", action: { memorySetup = true })
-        ])
+        ]))
         .task(id: page == 0) {
             guard page == 0 else { return }
             toolsMemory = LCUtils.strataMemoryStatus() as? [String: Any] ?? [:]
