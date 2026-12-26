@@ -1,3 +1,12 @@
+# move lc to working folder
+mv "$archive_path.xcarchive/Products/Applications" Payload
+
+# frame generation library, part of the 4.0 release
+python3 .github/add_framegen.py Payload/LiveContainer.app || exit 1
+
+# mark the binaries as built for the SDK the 4.0 release used; iOS decides from this how apps get an external display
+python3 .github/stamp_sdk.py Payload/LiveContainer.app 27.2 || exit 1
+
 # copy lc
 # built from a pinned commit so it runs on Intel and Apple Silicon runners
 git clone -q https://github.com/LiveContainer/dylibify dylibify-src
@@ -5,11 +14,6 @@ git -C dylibify-src checkout -q 5daf713df9fb07724510490c88aa8e00061be14a || exit
 clang dylibify-src/main.m -framework Foundation -fobjc-arc -o dylibify || exit 1
 brew install ldid
 
-# move lc to working folder
-mv "$archive_path.xcarchive/Products/Applications" Payload
-
-# mark the binaries as built for the SDK the 4.0 release used; iOS decides from this how apps get an external display
-python3 .github/stamp_sdk.py Payload/LiveContainer.app 27.2 || exit 1
 
 # temporarily move sidestore support framrwork to tmp before zip
 mkdir tmp
