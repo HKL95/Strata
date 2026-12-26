@@ -16,12 +16,9 @@ struct LiveBoardHomeScreen: View {
     let openManagement: () -> Void
     let openTab: (LCTabIdentifier) -> Void
     let secondaryInstance: Bool
-    var launchWithJIT: ((LCAppModel) -> Void)? = nil
-    var launchInGameMode: ((LCAppModel) -> Void)? = nil
     var launchWithMetalHUD: ((LCAppModel) -> Void)? = nil
     var launchMultitask: ((LCAppModel) -> Void)? = nil
     @ObservedObject private var appCustomization = LiveBoardAppCustomization.shared
-    @State private var appearanceApp: LiveBoardAppearanceSelection?
     @State private var jitSetup = false
     @State private var addingGame = false
     @ObservedObject private var display = StrataExternalDisplay.shared
@@ -225,7 +222,6 @@ struct LiveBoardHomeScreen: View {
                 widgetPhotoID = nil
             }
         }
-        .sheet(item: $appearanceApp) { app in LiveBoardAppAppearance(app: app.app) }
         .alert("Rename", isPresented: Binding(get: { renameKey != nil }, set: { if !$0 { renameKey = nil } })) {
             TextField("Name", text: $renameValue)
             Button("Cancel", role: .cancel) { renameKey = nil }
@@ -395,36 +391,27 @@ struct LiveBoardHomeScreen: View {
         .accessibilityIdentifier("home.icon.\(key)")
     }
 
-    private func gameMenu(_ app: LCAppModel) -> some View {
-        ForEach(StrataGameSheet.Page.allCases.filter { $0 != .look && $0 != .sound }, id: \.self) { page in
-            Button(page.title, systemImage: page.symbol) { gameSheet = StrataGameSheet(app: app, page: page) }
-        }
-    }
     @ViewBuilder private func appMenu(_ key: String, app: LCAppModel) -> some View {
         Button("Launch", systemImage: "play.fill") { launch(app) }.disabled(app.isAppRunning || app.isSigningInProgress)
-        if !(app.appInfo is StrataPhoneAppInfo) {
-        Menu("Launch options", systemImage: "play.circle") {
-        if let launchInGameMode { Button("Request Game Mode", systemImage: "gamecontroller.fill") { launchInGameMode(app) }.disabled(app.appInfo is BuiltInSideStoreAppInfo || app.appInfo is StrataPhoneAppInfo) }
-        if let launchMultitask { Button("Multitask", systemImage: "rectangle.on.rectangle") { launchMultitask(app) }.disabled(app.appInfo is BuiltInSideStoreAppInfo || app.appInfo is StrataPhoneAppInfo) }
-        if let launchWithMetalHUD { Button("Launch with Metal HUD", systemImage: "gauge.with.dots.needle.67percent") { launchWithMetalHUD(app) }.disabled(app.appInfo is BuiltInSideStoreAppInfo || app.appInfo is StrataPhoneAppInfo) }
-        if let launchWithJIT { Button("Launch with JIT", systemImage: "bolt.fill") { launchWithJIT(app) }.disabled(app.appInfo is BuiltInSideStoreAppInfo || app.appInfo is StrataPhoneAppInfo) }
-        }
-        }
-        if StrataGameFolder.url(app) != nil { Button(StrataGameFolder.title, systemImage: "folder") { StrataGameFolder.open(app) } }
-        Button("Edit Home Screen", systemImage: "square.grid.3x3") { editing = true }
-        gameMenu(app)
-        Menu("Customize", systemImage: "paintbrush") {
-            Button("Frame Generation", systemImage: "square.3.layers.3d") { frameGenApp = app; frameGenSetup = true }.disabled(app.appInfo is BuiltInSideStoreAppInfo || app.appInfo is StrataPhoneAppInfo)
-        Button("Rename", systemImage: "pencil") { renameValue = title(key); renameKey = key }
-        Button("Change app icon", systemImage: "photo") { appearanceApp = LiveBoardAppearanceSelection(app: app) }
-        }
-        Menu("Organize", systemImage: "folder") {
-        Button(app.strataSwitcherPinned ? "Unpin from app switcher" : "Pin to app switcher", systemImage: "pin") { app.strataSwitcherPinned.toggle() }
-        Button(favoriteKeys.contains(key) ? "Unfavorite" : "Favorite", systemImage: "star") {
+        Button("Game Design", systemImage: "paintpalette.fill") { searching = false; gameSheet = StrataGameSheet(app: app) }
+        Button(favoriteKeys.contains(key) ? "Remove Favorite" : "Add Favorite", systemImage: favoriteKeys.contains(key) ? "star.slash" : "star") {
             var values = favoriteKeys
             if values.contains(key) { values.removeAll { $0 == key } } else { values.append(key) }
             if let data = try? JSONEncoder().encode(values), let string = String(data: data, encoding: .utf8) { favorites = string }
         }
+        if StrataGameFolder.url(app) != nil { Button(StrataGameFolder.title, systemImage: "folder") { StrataGameFolder.open(app) } }
+        Button("App Settings", systemImage: "gearshape") { searching = false; manage(app) }
+        Divider()
+        Button("Edit Home Screen", systemImage: "square.grid.3x3") { editing = true }
+        if !(app.appInfo is StrataPhoneAppInfo) && !(app.appInfo is BuiltInSideStoreAppInfo) {
+        Menu("More launch tools", systemImage: "wrench.and.screwdriver") {
+            if let launchMultitask { Button("Multitask", systemImage: "rectangle.on.rectangle") { launchMultitask(app) } }
+            if let launchWithMetalHUD { Button("Launch with Metal HUD", systemImage: "gauge.with.dots.needle.67percent") { launchWithMetalHUD(app) } }
+            Button("Frame Generation", systemImage: "square.3.layers.3d") { frameGenApp = app; frameGenSetup = true }
+        }
+        }
+        Menu("Organize", systemImage: "folder") {
+        Button(app.strataSwitcherPinned ? "Unpin from app switcher" : "Pin to app switcher", systemImage: "pin") { app.strataSwitcherPinned.toggle() }
         if layout.dock.contains(key) {
             Button("Remove from Dock", systemImage: "rectangle.bottomthird.inset.filled") { layout.place(key, on: max(0, page - 1)); reconcile() }
         } else if layout.dock.count < 4 {
@@ -451,7 +438,6 @@ struct LiveBoardHomeScreen: View {
             Button("Uncategorized") { setCategory(nil, key: key) }
         }
         }
-        Button("App Settings", systemImage: "gearshape") { searching = false; manage(app) }
         Button("Remove from Home Screen", systemImage: "minus.circle", role: .destructive) { layout.hide(key); reconcile() }
     }
 

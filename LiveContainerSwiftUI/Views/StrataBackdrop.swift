@@ -79,11 +79,22 @@ struct StrataLook: Codable, Equatable {
     var common: StrataLook { saved.common }
     func own(_ key: String) -> StrataLook? { saved.games[key] }
     func look(for key: String?) -> StrataLook { key.flatMap { saved.games[$0] } ?? saved.common }
+    /// What to draw behind a game. A video is never mixed with an effect: that looked like ghosting.
+    func backdrop(_ key: String?, video: Bool) -> StrataLook {
+        var look = look(for: key)
+        if video, key.flatMap({ own($0) }).map({ $0.style == .artwork }) ?? true { look.style = .artwork }
+        return look
+    }
     /// `key` nil changes the common look; `look` nil makes a game follow the common look again.
     func set(_ look: StrataLook?, for key: String?) {
         if let key { saved.games[key] = look } else { saved.common = look ?? StrataLook() }
         guard let data = try? JSONEncoder().encode(saved) else { return }
         LCUtils.appGroupUserDefault.set(String(data: data, encoding: .utf8), forKey: Self.key)
+    }
+    /// Light versions of an effect's colours, for text that should belong to it.
+    static func tint(_ colors: [SIMD3<Float>]?) -> [Color]? {
+        guard let colors, colors.count == 3 else { return nil }
+        return [colors[2] * 0.35 + 0.65, colors[2] * 0.75 + 0.25].map { Color(red: Double($0.x), green: Double($0.y), blue: Double($0.z)) }
     }
     static func colors(_ look: StrataLook, app: LCAppModel?, store: LiveBoardArtworkStore) -> [SIMD3<Float>]? {
         guard look.palette == .game, let app else { return look.palette.colors }

@@ -2,14 +2,13 @@ import SwiftUI
 
 /// The parts of Cinematic and Big Picture that can be dragged and pinched into place.
 enum StrataLayoutItem: String, CaseIterable, Identifiable {
-    case games, title, play, name
+    case games, title, play
     var id: String { rawValue }
     var label: String {
         switch self {
         case .games: return "Games"
         case .title: return "Title"
         case .play: return "Play button"
-        case .name: return "Home name"
         }
     }
 }

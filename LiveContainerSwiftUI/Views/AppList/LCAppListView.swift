@@ -194,9 +194,9 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             ZStack {
                 NavigationLink(destination: navigateTo?.strataControllerPanel(dismiss: closeNavigationView), isActive: $isNavigationActive) { EmptyView() }.hidden()
                 if liveBoardMode == "switchboard" && !manageLibrary {
-                    StrataSwitchboard(apps: launcherApps, launch: { app in Task { await launchFromLiveBoard(app) } }, manage: manageLauncherApp, openInterface: openInterface, openManagement: { manageLibrary = true }, launchWithJIT: { app in Task { await launchFromLiveBoard(app, forceJIT: true) } }, launchMultitask: { app in Task { await launchFromLiveBoard(app, multitask: true) } }, launchInGameMode: { app in Task { await launchFromLiveBoard(app, gameMode: true) } }, launchWithMetalHUD: { app in Task { await launchFromLiveBoard(app, metalHUD: true) } })
+                    StrataSwitchboard(apps: launcherApps, launch: { app in Task { await launchFromLiveBoard(app) } }, manage: manageLauncherApp, openInterface: openInterface, openManagement: { manageLibrary = true }, launchMultitask: { app in Task { await launchFromLiveBoard(app, multitask: true) } }, launchWithMetalHUD: { app in Task { await launchFromLiveBoard(app, metalHUD: true) } })
                 } else if let style = StrataGalleryStyle(rawValue: liveBoardMode), !manageLibrary {
-                    StrataGalleryScreen(style: style, apps: launcherApps, launch: { app in Task { await launchFromLiveBoard(app) } }, manage: manageLauncherApp, openInterface: openInterface, openManagement: { manageLibrary = true }, launchWithJIT: { app in Task { await launchFromLiveBoard(app, forceJIT: true) } }, launchMultitask: { app in Task { await launchFromLiveBoard(app, multitask: true) } }, launchInGameMode: { app in Task { await launchFromLiveBoard(app, gameMode: true) } }, launchWithMetalHUD: { app in Task { await launchFromLiveBoard(app, metalHUD: true) } })
+                    StrataGalleryScreen(style: style, apps: launcherApps, launch: { app in Task { await launchFromLiveBoard(app) } }, manage: manageLauncherApp, openInterface: openInterface, openManagement: { manageLibrary = true }, launchMultitask: { app in Task { await launchFromLiveBoard(app, multitask: true) } }, launchWithMetalHUD: { app in Task { await launchFromLiveBoard(app, metalHUD: true) } })
                         .id(style.rawValue)
                 } else if liveBoardMode == "ios" && !manageLibrary {
                     LiveBoardHomeScreen(apps: launcherApps,
@@ -206,8 +206,6 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                                         openManagement: { manageLibrary = true },
                                         openTab: { sharedModel.selectedTab = $0 },
                                         secondaryInstance: sharedModel.multiLCStatus == 2,
-                                        launchWithJIT: { app in Task { await launchFromLiveBoard(app, forceJIT: true) } },
-                                        launchInGameMode: { app in Task { await launchFromLiveBoard(app, gameMode: true) } },
                                         launchWithMetalHUD: { app in Task { await launchFromLiveBoard(app, metalHUD: true) } },
                                         launchMultitask: { app in Task { await launchFromLiveBoard(app, multitask: true) } })
                 } else if !manageLibrary {
@@ -216,8 +214,6 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                                            manage: manageLauncherApp,
                                            openInterface: openInterface,
                                            openManagement: { manageLibrary = true },
-                                           launchWithJIT: { app in await launchFromLiveBoard(app, forceJIT: true) },
-                                           launchInGameMode: { app in await launchFromLiveBoard(app, gameMode: true) },
                                            launchWithMetalHUD: { app in await launchFromLiveBoard(app, metalHUD: true) },
                                            launchMultitask: { app in await launchFromLiveBoard(app, multitask: true) })
                 } else {

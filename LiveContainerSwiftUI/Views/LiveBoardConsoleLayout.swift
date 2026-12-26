@@ -15,11 +15,8 @@ struct LiveBoardConsoleLayout: Codable, Equatable {
     var titleX: Double = 0
     var titleY: Double = 0
     var titleScale: Double = 1
-    var nameX: Double = 0
-    var nameY: Double = 0
-    var nameScale: Double = 1
     init() {}
-    private enum CodingKeys: String, CodingKey { case iconScale, launchScale, launchX, launchY, launchOffsetX, launchOffsetY, railY, titleX, titleY, titleScale, nameX, nameY, nameScale }
+    private enum CodingKeys: String, CodingKey { case iconScale, launchScale, launchX, launchY, launchOffsetX, launchOffsetY, railY, titleX, titleY, titleScale }
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         func read(_ key: CodingKeys, _ fallback: Double) throws -> Double { try values.decodeIfPresent(Double.self, forKey: key) ?? fallback }
@@ -33,9 +30,6 @@ struct LiveBoardConsoleLayout: Codable, Equatable {
         titleX = try read(.titleX, 0)
         titleY = try read(.titleY, 0)
         titleScale = try read(.titleScale, 1)
-        nameX = try read(.nameX, 0)
-        nameY = try read(.nameY, 0)
-        nameScale = try read(.nameScale, 1)
         clamp()
     }
     mutating func clamp() {
@@ -50,9 +44,6 @@ struct LiveBoardConsoleLayout: Codable, Equatable {
         titleX = limit(titleX, -1, 1, 0)
         titleY = limit(titleY, -1, 1, 0)
         titleScale = limit(titleScale, 0.6, 2.5, 1)
-        nameX = limit(nameX, -1, 1, 0)
-        nameY = limit(nameY, -1, 1, 0)
-        nameScale = limit(nameScale, 0.6, 4, 1)
     }
     /// The saved entry for an interface and orientation.
     static func key(_ mode: String, landscape: Bool) -> String { landscape ? mode : mode + ":portrait" }

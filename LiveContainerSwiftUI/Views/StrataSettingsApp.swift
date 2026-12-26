@@ -27,7 +27,6 @@ struct StrataSettingsApp: View {
     @AppStorage(LiveBoardSharedCategories.enabledKey, store: LCUtils.appGroupUserDefault) private var universalCategories = true
     @AppStorage("LiveBoardConsoleSounds", store: LCUtils.appGroupUserDefault) private var sounds = true
     @AppStorage(StrataExternalDisplay.key, store: LCUtils.appGroupUserDefault) private var externalDisplay = true
-    @AppStorage(StrataAudio.silentKey, store: LCUtils.appGroupUserDefault) private var respectSilent = false
     @AppStorage(StrataGameSounds.enabledKey, store: LCUtils.appGroupUserDefault) private var previews = true
     @AppStorage("StrataResumeAfterSystemClose", store: LCUtils.appGroupUserDefault) private var resumeAfterSystemClose = false
     @AppStorage("StrataKeepGuestAlive", store: LCUtils.appGroupUserDefault) private var keepGuestAlive = false
@@ -136,8 +135,8 @@ struct StrataSettingsApp: View {
             Toggle(isOn: $sounds) { row("Navigation sounds", symbol: "speaker.wave.2.fill", tint: .pink) }
             if sounds { StrataSoundSettings() }
             Toggle(isOn: $previews) { row("Game previews", symbol: "music.note", tint: .purple) }
-            Toggle(isOn: $respectSilent) { row("Quiet in silent mode", symbol: "bell.slash.fill", tint: .gray) }
-        } header: { Text("Sound") } footer: { Text("Strata’s sounds use the media volume and play wherever your other sound plays, including a TV or Bluetooth speaker.") }
+            StrataSoundModePicker()
+        } header: { Text("Sound") } footer: { Text("Follow silent mode: no Strata sounds while your iPhone is on silent. Always play: sounds at the media volume, even on silent. Your games’ own sound isn’t affected.") }
         Section {
             StrataRotationPicker()
         } footer: { Text("For Cinematic, Big Picture, Switchboard, Shelf and Arcade. Automatic follows your iPhone, including its rotation lock. Apps and iOS Home aren’t affected.") }

@@ -61,20 +61,14 @@ import SwiftUI
     }
 }
 
-struct LiveBoardAppearanceSelection: Identifiable {
+/// Pushed from Game Design.
+struct StrataNameIconView: View {
     let app: LCAppModel
-    var id: String { liveBoardAppKey(app) }
-}
-
-struct LiveBoardAppAppearance: View {
-    let app: LCAppModel
-    @Environment(\.dismiss) private var dismiss
     @ObservedObject private var customization = LiveBoardAppCustomization.shared
     @State private var name = ""
     @State private var choosingIcon = false
     @State private var error: String?
     var body: some View {
-        NavigationView {
             Form {
                 Section("App name") {
                     TextField("Name", text: $name).accessibilityIdentifier("appearance.name")
@@ -89,9 +83,7 @@ struct LiveBoardAppAppearance: View {
                     Text("Names and icons appear in all interfaces. Console cover artwork stays separate.").font(.footnote).foregroundStyle(.secondary)
                 }
                 if let error { Section { Text(error).foregroundStyle(.red) } }
-            }.navigationTitle("App appearance")
-                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-        }.navigationViewStyle(.stack)
+            }.navigationTitle("Name & icon")
         .onAppear { name = customization.name(app) }
         .sheet(isPresented: $choosingIcon) {
             LiveBoardWallpaperPicker { image in

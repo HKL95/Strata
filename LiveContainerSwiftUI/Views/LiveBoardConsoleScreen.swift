@@ -7,12 +7,9 @@ struct LiveBoardConsoleScreen: View {
     let manage: (LCAppModel) -> Void
     let openInterface: () -> Void
     let openManagement: () -> Void
-    var launchWithJIT: ((LCAppModel) async -> Void)? = nil
-    var launchInGameMode: ((LCAppModel) async -> Void)? = nil
     var launchWithMetalHUD: ((LCAppModel) async -> Void)? = nil
     var launchMultitask: ((LCAppModel) async -> Void)? = nil
     @ObservedObject private var appCustomization = LiveBoardAppCustomization.shared
-    @State private var appearanceApp: LiveBoardAppearanceSelection?
     @AppStorage("StrataConsoleLayouts", store: LCUtils.appGroupUserDefault) private var savedConsoleLayouts = "{}"
     @State private var layoutSettings = false
     @State private var editing = false
@@ -28,7 +25,8 @@ struct LiveBoardConsoleScreen: View {
     @AppStorage(StrataHomeName.key, store: LCUtils.appGroupUserDefault) private var savedHomeName = ""
     private var homeName: StrataHomeName { StrataConsoleCache.homeName(savedHomeName) }
     @ObservedObject private var looks = StrataLooks.shared
-    private var look: StrataLook { looks.look(for: selected.map(liveBoardAppKey)) }
+    private var backgroundVideo: URL? { selected.flatMap { artwork.motionURL(for: liveBoardAppKey($0), kind: .background, mode: mode) } }
+    private var shownLook: StrataLook { looks.backdrop(selected.map(liveBoardAppKey), video: backgroundVideo != nil) }
     @AppStorage("StrataCinematicWideTiles", store: LCUtils.appGroupUserDefault) private var wideTiles = false
     private func layout(_ landscape: Bool) -> LiveBoardConsoleLayout {
         let key = LiveBoardConsoleLayout.key(mode, landscape: landscape)
@@ -78,8 +76,6 @@ struct LiveBoardConsoleScreen: View {
     @State private var query = ""
     @State private var launching = false
     @State private var launchReturned = false
-    @State private var picker: ArtworkRequest?
-    @State private var artworkError: String?
 
     @State private var backdropTop: BackdropLayer?
     @Namespace private var headerSpace
@@ -96,11 +92,6 @@ struct LiveBoardConsoleScreen: View {
         var id: String {
             switch self { case .pending: return "pending"; case .empty: return "empty"; case .layer(let layer): return layer.id }
         }
-    }
-    private struct ArtworkRequest: Identifiable {
-        let key: String
-        let kind: LiveBoardArtworkStore.Kind
-        var id: String { key + kind.rawValue }
     }
     private var favoriteKeys: [String] { StrataConsoleCache.favorites(favorites) }
     private var visibleApps: [LCAppModel] {
@@ -123,7 +114,7 @@ struct LiveBoardConsoleScreen: View {
             let iconScale = railScale(geometry.size, landscape: landscape)
             ZStack {
                 // Follows the displayed backdrop, so it never appears while assigned artwork is decoding.
-                if look.style == .artwork, let app = backdropTop?.iconApp {
+                if shownLook.style == .artwork, let app = backdropTop?.iconApp {
                     LiveBoardIconImage(app: app, dark: darkIcons)
                         .frame(width: landscape ? 190 : 148, height: landscape ? 190 : 148)
                         .clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))
@@ -135,13 +126,13 @@ struct LiveBoardConsoleScreen: View {
                         .transition(.opacity)
                 }
                 VStack(alignment: .leading, spacing: 0) {
-                    if !landscape { HStack { StrataRefreshBadge(); Spacer(minLength: 8); StrataStatusClock() }.frame(height: 24).padding(.top, 4) }
-                    header(landscape: landscape).padding(.top, 4).opacity(editing ? 0.15 : 1).allowsHitTesting(!editing)
-                    categoryTabs.padding(.bottom, 4).opacity(editing ? 0.15 : 1).allowsHitTesting(!editing)
+                    if !landscape { HStack { StrataRefreshBadge(); Spacer(minLength: 8); StrataStatusClock() }.frame(height: 24).strataOccupied().padding(.top, 4) }
+                    header(landscape: landscape).strataOccupied().padding(.top, 4).opacity(editing ? 0.15 : 1).allowsHitTesting(!editing)
+                    categoryTabs.strataOccupied().padding(.bottom, 4).opacity(editing ? 0.15 : 1).allowsHitTesting(!editing)
                     if !bigPicture { placedRail(geometry, landscape: landscape, scale: iconScale).padding(.top, 4).zIndex(1) }
                     hero(landscape: landscape, canvas: geometry.size).frame(maxHeight: .infinity, alignment: .bottomLeading).zIndex(2)
                     if bigPicture { placedRail(geometry, landscape: landscape, scale: iconScale).padding(.top, 8).zIndex(1) }
-                    footer.padding(.top, landscape ? 8 : 22).padding(.bottom, 8)
+                    footer.strataOccupied().padding(.top, landscape ? 8 : 22).padding(.bottom, 8)
                 }
                 .frame(width: max(0, geometry.size.width - 48), height: geometry.size.height)
                 .padding(.horizontal, 24)
@@ -150,7 +141,6 @@ struct LiveBoardConsoleScreen: View {
                 .allowsHitTesting(!details)
                 .accessibilityHidden(details)
                 if landscape, let app = selected { launchOverlay(app, canvas: geometry.size) }
-                if !homeName.text.isEmpty { homeNameOverlay(canvas: geometry.size, landscape: landscape) }
                 if editing {
                     StrataLayoutGuides(vertical: guides.vertical, horizontal: guides.horizontal)
                     VStack {
@@ -184,29 +174,13 @@ struct LiveBoardConsoleScreen: View {
         .sheet(isPresented: $layoutSettings, onDismiss: bindController) { customizeSheet }
         .sheet(isPresented: $menuPanel, onDismiss: bindController) { StrataMenuPanel(items: menuItems) }
         .sheet(item: $gameSheet, onDismiss: bindController) { StrataGameSheetView(sheet: $0, artwork: artwork) }
-        .sheet(item: $appearanceApp, onDismiss: bindController) { app in LiveBoardAppAppearance(app: app.app).strataControllerPanel() }
         .sheet(isPresented: $jitSetup, onDismiss: bindController) { LiveBoardJITSetup().strataControllerPanel() }
         .sheet(isPresented: $addingGame, onDismiss: bindController) { StrataAddGameView().strataControllerPanel() }
         .sheet(isPresented: $managingCategories, onDismiss: bindController) { categoryManager.strataControllerPanel() }
         .sheet(isPresented: $searching, onDismiss: bindController) { searchSheet.strataControllerPanel() }
-        .sheet(item: $picker, onDismiss: bindController) { request in
-            StrataArtworkPicker { image, motion, failure in
-                do {
-                    if let motion {
-                        defer { try? FileManager.default.removeItem(at: motion) }
-                        try artwork.saveMotion(motion, for: request.key, kind: request.kind, mode: mode)
-                    } else if let image { try artwork.save(image, for: request.key, kind: request.kind, mode: mode) }
-                    else if let failure { artworkError = failure }
-                } catch { artworkError = error.localizedDescription }
-                picker = nil
-            }
-        }
     }
     private var reactions: some View {
         panels
-        .alert("Artwork", isPresented: Binding(get: { artworkError != nil }, set: { if !$0 { artworkError = nil; bindController() } })) {
-            Button("OK") { artworkError = nil; bindController() }
-        } message: { Text(artworkError ?? "") }
         .onReceive(NotificationCenter.default.publisher(for: LiveBoardControllerInput.pauseNotification)) { _ in controller.stop() }
         .onReceive(NotificationCenter.default.publisher(for: LiveBoardControllerInput.resumeNotification)) { _ in launchReturned = false; bindController() }
         .onAppear { consoleVisible = true; launchReturned = false; migrateLibrariesIfNeeded(); restoreSelection(); bindController() }
@@ -254,25 +228,37 @@ struct LiveBoardConsoleScreen: View {
         }
     }
     private func backdrop(size: CGSize) -> some View {
-        ZStack {
+        let video = backgroundVideo
+        let look = looks.backdrop(selected.map(liveBoardAppKey), video: video != nil)
+        let effect = look.style != .artwork
+        let colors = effect ? StrataLooks.colors(look, app: selected, store: artwork) : nil
+        let playing = scenePhase == .active && consoleVisible && !launching
+        // A video keeps its own light: only the edge under the title and buttons is shaded.
+        let clear = video != nil && !effect
+        let top = clear ? 0.12 : effect ? 0.1 : 0.25, middle = clear ? 0 : effect ? 0.05 : 0.15, bottom = clear ? 0.38 : effect ? 0.55 : 0.85
+        let side = clear ? 0 : effect ? 0.3 : 0.68
+        return ZStack {
             Color(red: 0.025, green: 0.035, blue: 0.065)
             // One persistent UIImageView: UIKit cross-dissolves from whatever is on screen (even mid-fade)
             // straight to the new image, so there is never a frame without a background.
-            let effect = look.style != .artwork
             if effect {
-                StrataBackdropView(look: look, colors: StrataLooks.colors(look, app: selected, store: artwork), playing: scenePhase == .active && consoleVisible && !launching)
+                StrataBackdropView(look: look, colors: colors, playing: playing)
                     .frame(width: size.width, height: size.height).transition(.opacity)
             }
             // Over a live effect only the game's own picture shows through, never its blurred icon.
             LiveBoardCrossfadeImage(image: backdropTop?.image, id: backdropTop?.id ?? "", animated: !reduceMotion)
                 .frame(width: size.width, height: size.height)
-                .opacity(effect ? (backdropTop?.iconApp == nil ? look.artwork : 0) : 1)
-            if let app = selected, motionKey == liveBoardAppKey(app), !reduceMotion, !launching, let url = artwork.motionURL(for: liveBoardAppKey(app), kind: .background, mode: mode) {
+                .opacity(effect ? (backdropTop?.iconApp == nil && video == nil ? look.artwork : 0) : 1)
+            if let app = selected, motionKey == liveBoardAppKey(app), !reduceMotion, !launching, !effect, let url = video {
                 StrataMotionView(url: url, playing: scenePhase == .active && consoleVisible, maxPixels: 960)
-                    .frame(width: size.width, height: size.height).id(url).opacity(effect ? look.artwork : 1)
+                    .frame(width: size.width, height: size.height).id(url)
+                    // Appears at once over its own first frame; fading would show both.
+                    .transition(.identity)
             }
-            LinearGradient(colors: [.black.opacity(effect ? 0.1 : 0.25), .black.opacity(effect ? 0.05 : 0.15), .black.opacity(effect ? 0.55 : 0.85)], startPoint: .top, endPoint: .bottom)
-            LinearGradient(colors: [.black.opacity(effect ? 0.3 : 0.68), .clear], startPoint: .leading, endPoint: .trailing)
+            StrataAmbientName(name: homeName, tint: StrataLooks.tint(colors), playing: playing && !details && !editing)
+                .frame(width: size.width, height: size.height)
+            LinearGradient(colors: [.black.opacity(top), .black.opacity(middle), .black.opacity(bottom)], startPoint: .top, endPoint: .bottom)
+            LinearGradient(colors: [.black.opacity(side), .clear], startPoint: .leading, endPoint: .trailing)
         }.frame(width: size.width, height: size.height).clipped()
             .animation(motion(.easeInOut(duration: 0.5)), value: look)
             .task(id: backdropTarget.id) {
@@ -418,16 +404,17 @@ struct LiveBoardConsoleScreen: View {
                         .zIndex(focused ? 1 : 0)
                         .strataReorderable(liveBoardAppKey(app), all: apps)
                         .contextMenu {
-                            if StrataGameFolder.url(app) != nil { Button(StrataGameFolder.title, systemImage: "folder") { StrataGameFolder.open(app) } }
-                            if !(app.appInfo is StrataPhoneAppInfo) { Button("Request Game Mode", systemImage: "gamecontroller.fill") { navigation.selectedIndex = index; activate(app, gameMode: true) } }
+                            let items = StrataGameMenu.items(app, favorite: favoriteKeys.contains(liveBoardAppKey(app)), launch: { navigation.selectedIndex = index; activate(app) },
+                                                             design: { controller.stop(); gameSheet = StrataGameSheet(app: app) }, toggleFavorite: { favorite(app) },
+                                                             settings: { controller.stop(); manage(app) })
+                            ForEach(items) { item in Button(item.title, systemImage: item.symbol, action: item.action) }
+                            Divider()
                             if !(app.appInfo is StrataPhoneAppInfo) {
-                            Button("Launch with JIT", systemImage: "bolt.fill") { navigation.selectedIndex = index; activate(app, forceJIT: true) }
-                            if let launchMultitask { Button("Multitask", systemImage: "rectangle.on.rectangle") { Task { await launchMultitask(app) } } }
-                            if let launchWithMetalHUD { Button("Launch with Metal HUD", systemImage: "gauge.with.dots.needle.67percent") { Task { await launchWithMetalHUD(app) } } }
+                                if let launchMultitask { Button("Multitask", systemImage: "rectangle.on.rectangle") { Task { await launchMultitask(app) } } }
+                                if let launchWithMetalHUD { Button("Launch with Metal HUD", systemImage: "gauge.with.dots.needle.67percent") { Task { await launchWithMetalHUD(app) } } }
                             }
                             Button(app.strataSwitcherPinned ? "Unpin from app switcher" : "Pin to app switcher", systemImage: "pin") { app.strataSwitcherPinned.toggle() }
                             StrataArrangeMenus(app: app, visible: list, all: apps, categories: state.categories, current: state.assignments[liveBoardAppKey(app)]) { value in updateLibrary { $0.assignments[liveBoardAppKey(app)] = value } }
-                            Button("App options", systemImage: "ellipsis") { navigation.selectedIndex = index; showDetails() }
                         }
                         .accessibilityLabel(appCustomization.name(app))
                         .accessibilityValue(focused ? "Selected" : "")
@@ -525,7 +512,7 @@ struct LiveBoardConsoleScreen: View {
         .overlay(shape.strokeBorder(.white, lineWidth: 2).opacity(selected ? 0.9 : 0))
     }
     private func placedRail(_ geometry: GeometryProxy, landscape: Bool, scale: CGFloat) -> some View {
-        carousel(landscape: landscape, scale: scale)
+        carousel(landscape: landscape, scale: scale).strataOccupied()
             .modifier(handle(.games, canvas: geometry.size, landscape: landscape))
             .padding(.leading, -24 - geometry.safeAreaInsets.leading).padding(.trailing, -24 - geometry.safeAreaInsets.trailing)
             .offset(y: geometry.size.height * layout(landscape).railY)
@@ -542,7 +529,7 @@ struct LiveBoardConsoleScreen: View {
             // In portrait the buttons sit under the title; their free position belongs to landscape.
             if !landscape, let app {
                 let place = layout(false), scale = min(CGFloat(place.launchScale), 1.4)
-                launchControls(app).frame(width: 240, height: 54, alignment: .leading)
+                launchControls(app).frame(width: 240, height: 54, alignment: .leading).strataOccupied()
                     .modifier(handle(.play, canvas: canvas, landscape: false))
                     .scaleEffect(scale, anchor: .leading).frame(width: 240 * scale, height: 54 * scale, alignment: .leading)
                     .offset(x: canvas.width * place.launchOffsetX, y: canvas.height * place.launchOffsetY)
@@ -553,7 +540,7 @@ struct LiveBoardConsoleScreen: View {
         if let app {
             VStack(alignment: .leading, spacing: 0) {
                 Spacer(minLength: 8)
-                titleBlock(app, landscape: landscape)
+                titleBlock(app, landscape: landscape).strataOccupied()
                     .modifier(handle(.title, canvas: canvas, landscape: landscape))
                     .scaleEffect(layout(landscape).titleScale, anchor: .bottomLeading)
                     .offset(x: canvas.width * layout(landscape).titleX, y: canvas.height * layout(landscape).titleY)
@@ -616,7 +603,7 @@ struct LiveBoardConsoleScreen: View {
         let x = width / 2 + max(1, canvas.width - width) * place.launchX
         let y = height / 2 + max(1, canvas.height - height) * place.launchY
         return launchControls(app)
-            .frame(width: 240, height: 54)
+            .frame(width: 240, height: 54).strataOccupied()
             .modifier(handle(.play, canvas: canvas, landscape: true))
             .scaleEffect(scale)
             .frame(width: width, height: height)
@@ -624,16 +611,6 @@ struct LiveBoardConsoleScreen: View {
             .allowsHitTesting(!details)
             .opacity(details ? 0.3 : 1)
     }
-    private func homeNameOverlay(canvas: CGSize, landscape: Bool) -> some View {
-        let place = layout(landscape)
-        return StrataHomeNameView(name: homeName, size: landscape ? 20 : 17, playing: consoleVisible && scenePhase == .active && !launching)
-            .modifier(handle(.name, canvas: canvas, landscape: landscape))
-            .scaleEffect(place.nameScale)
-            .position(x: canvas.width * (0.5 + place.nameX), y: (landscape ? 24 : 16) + canvas.height * place.nameY)
-            .allowsHitTesting(editing)
-            .opacity(details ? 0.3 : 1)
-    }
-
     // MARK: Arranging on screen
     private func handle(_ item: StrataLayoutItem, canvas: CGSize, landscape: Bool) -> StrataLayoutHandle {
         StrataLayoutHandle(item: item, active: editing, selected: $chosenItem,
@@ -658,7 +635,6 @@ struct LiveBoardConsoleScreen: View {
             switch item {
             case .games: place.railY = origin.railY + fy
             case .title: place.titleX = origin.titleX + fx; place.titleY = origin.titleY + fy
-            case .name: place.nameX = origin.nameX + fx; place.nameY = origin.nameY + fy
             case .play where landscape:
                 place.launchX = origin.launchX + playX
                 place.launchY = origin.launchY + playY
@@ -673,7 +649,6 @@ struct LiveBoardConsoleScreen: View {
         case .games: return place.iconScale
         case .title: return place.titleScale
         case .play: return place.launchScale
-        case .name: return place.nameScale
         }
     }
     private func setScale(_ value: Double, _ item: StrataLayoutItem, landscape: Bool) {
@@ -682,7 +657,6 @@ struct LiveBoardConsoleScreen: View {
             case .games: place.iconScale = value
             case .title: place.titleScale = value
             case .play: place.launchScale = value
-            case .name: place.nameScale = value
             }
         }
     }
@@ -699,14 +673,13 @@ struct LiveBoardConsoleScreen: View {
     }
     /// The controller's way to arrange: move with the D-pad, resize with the shoulder buttons.
     private func arrange(_ command: LiveBoardControllerInput.Command) {
-        let items = StrataLayoutItem.allCases.filter { $0 != .name || !homeName.text.isEmpty }
+        let items = StrataLayoutItem.allCases
         let step = 0.02
         func nudge(_ x: Double, _ y: Double) {
             updateLayout(wide) { place in
                 switch chosenItem {
                 case .games: place.railY += y
                 case .title: place.titleX += x; place.titleY += y
-                case .name: place.nameX += x; place.nameY += y
                 case .play: if wide { place.launchX += x; place.launchY += y } else { place.launchOffsetX += x; place.launchOffsetY += y }
                 }
             }
@@ -776,11 +749,11 @@ struct LiveBoardConsoleScreen: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         VStack(spacing: 4) {
-                            ForEach(detailIndices(app), id: \.self) { index in
+                            ForEach(Array(detailItems(app).enumerated()), id: \.offset) { index, item in
                                 Button { detailAction(index, app: app) } label: {
                                     HStack(spacing: 10) {
-                                        Image(systemName: detailSymbol(index)).frame(width: 24)
-                                        Text(detailTitle(index, app: app)).font(.system(size: 15))
+                                        Image(systemName: item.symbol).frame(width: 24)
+                                        Text(item.title).font(.system(size: 15))
                                         Spacer(minLength: 0)
                                     }.padding(10).frame(minHeight: 40).background(detailsIndex == index ? .white.opacity(0.17) : .clear, in: RoundedRectangle(cornerRadius: 10))
                                 }.buttonStyle(.plain).id(index).accessibilityIdentifier("console.option.\(index)")
@@ -789,18 +762,14 @@ struct LiveBoardConsoleScreen: View {
                     }.accessibilityIdentifier("console.options.scroll").onChange(of: detailsIndex) { index in proxy.scrollTo(index) }
                 }
                 Button("Close") { details = false }.frame(maxWidth: .infinity, minHeight: 36).accessibilityIdentifier("console.options.close")
-            }.padding(16).frame(width: 340).frame(maxHeight: min(620, max(160, height - 24)))
+            }.padding(16).frame(width: 340).frame(maxHeight: min(330, max(160, height - 24)))
                 .liveBoardGlass(radius: 24, interactive: false).padding(.horizontal, 12)
         }.accessibilityAddTraits(.isModal)
     }
-    private func detailSymbol(_ index: Int) -> String {
-        if index >= 12 { return StrataGameSheet.Page.allCases[index - 12].symbol }
-        return ["play.fill", "gearshape", "photo", "rectangle", "star", "arrow.counterclockwise", "rectangle.portrait", "eye.slash", "bolt.fill", "pencil", "gamecontroller.fill", "folder"][index]
-    }
-    private func detailTitle(_ index: Int, app: LCAppModel) -> String {
-        if index >= 12 { return StrataGameSheet.Page.allCases[index - 12].title }
-        let favorite = favoriteKeys.contains(liveBoardAppKey(app)) ? "Remove favorite" : "Add favorite"
-        return ["Launch", "App settings", "Choose landscape cover", "Choose background", favorite, "Reset artwork", "Choose portrait cover", "Hide in this mode", "Launch with JIT", "Rename / change app icon", "Request Game Mode", StrataGameFolder.title][index]
+    private func detailItems(_ app: LCAppModel) -> [StrataMenuPanel.Item] {
+        StrataGameMenu.items(app, favorite: favoriteKeys.contains(liveBoardAppKey(app)), launch: { activate(app) },
+                             design: { controller.stop(); gameSheet = StrataGameSheet(app: app) }, toggleFavorite: { favorite(app) },
+                             settings: { controller.stop(); manage(app) })
     }
     private var searchSheet: some View {
         NavigationView {
@@ -837,48 +806,23 @@ struct LiveBoardConsoleScreen: View {
     private func openSearch() { controller.stop(); searching = true }
     private func showDetails() { guard selected != nil else { return }; detailsIndex = 0; details = true }
     private func detailAction(_ index: Int, app: LCAppModel) {
-        switch index {
-        case 0: details = false; activate(app)
-        case 1: details = false; controller.stop(); manage(app)
-        case 2, 3, 6:
-            details = false; controller.stop()
-            picker = ArtworkRequest(key: liveBoardAppKey(app), kind: index == 2 ? .cover : (index == 6 ? .portrait : .background))
-        case 12, 13, 14, 15: details = false; controller.stop(); gameSheet = StrataGameSheet(app: app, page: StrataGameSheet.Page.allCases[index - 12])
-        case 8: details = false; activate(app, forceJIT: true)
-        case 10: details = false; activate(app, gameMode: true)
-        case 11: details = false; StrataGameFolder.open(app)
-        case 9: details = false; controller.stop(); appearanceApp = LiveBoardAppearanceSelection(app: app)
-        case 4: favorite(app)
-        case 7: updateLibrary { $0.hidden.insert(liveBoardAppKey(app)) }; details = false
-        case 5:
-            artwork.remove(for: liveBoardAppKey(app), kind: .cover, mode: mode)
-            artwork.remove(for: liveBoardAppKey(app), kind: .background, mode: mode)
-            artwork.remove(for: liveBoardAppKey(app), kind: .portrait, mode: mode)
-        default: break
-        }
-    }
-    /// Options shown for this app, in on-screen order.
-    private func detailIndices(_ app: LCAppModel) -> [Int] {
-        let phone = app.appInfo is StrataPhoneAppInfo
-        return [0, 12, 13, 14, 15, 11, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].filter {
-            ($0 != 11 || StrataGameFolder.url(app) != nil) && (bigPicture || $0 != 6) && (!phone || ($0 != 8 && $0 != 10))
-        }
+        let items = detailItems(app)
+        guard items.indices.contains(index) else { return }
+        details = false
+        items[index].action()
     }
     private func stepDetails(_ delta: Int) {
         guard let app = selected else { return }
-        let list = detailIndices(app)
-        let position = (list.firstIndex(of: detailsIndex) ?? 0) + delta
-        detailsIndex = list[min(list.count - 1, max(0, position))]
+        detailsIndex = min(detailItems(app).count - 1, max(0, detailsIndex + delta))
     }
-    private func activate(_ app: LCAppModel, forceJIT: Bool = false, gameMode: Bool = false) {
+    private func activate(_ app: LCAppModel) {
         guard !launching, !editing else { return }
         let launcherWindow = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .flatMap { $0.windows }.first { $0.isKeyWindow }
         LiveBoardOrientation.release(window: launcherWindow)
         controller.stop(); cue(.select); launching = true
         Task { @MainActor in
-            if gameMode, let launchInGameMode { await launchInGameMode(app) }
-            else if forceJIT, let launchWithJIT { await launchWithJIT(app) } else { await launch(app) }
+            await launch(app)
             launching = false
             // Do not reclaim the gamepad after a guest starts in-process.
             // Scene reactivation or an explicit touch resumes launcher input after a canceled launch.
@@ -893,7 +837,7 @@ struct LiveBoardConsoleScreen: View {
         navigation.selectedIndex = index
     }
     private func bindController() {
-        guard consoleVisible, (scenePhase == .active || UIApplication.shared.applicationState == .active), !searching, !managingCategories, !jitSetup, !addingGame, !layoutSettings, !menuPanel, gameSheet == nil, appearanceApp == nil, picker == nil, artworkError == nil, !launching else { return }
+        guard consoleVisible, (scenePhase == .active || UIApplication.shared.applicationState == .active), !searching, !managingCategories, !jitSetup, !addingGame, !layoutSettings, !menuPanel, gameSheet == nil, !launching else { return }
         controller.onCommand = { command in handle(command) }
         controller.start()
     }

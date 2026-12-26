@@ -6,9 +6,7 @@ struct StrataSwitchboard: View {
     let manage: (LCAppModel) -> Void
     let openInterface: () -> Void
     let openManagement: () -> Void
-    var launchWithJIT: ((LCAppModel) -> Void)? = nil
     var launchMultitask: ((LCAppModel) -> Void)? = nil
-    var launchInGameMode: ((LCAppModel) -> Void)? = nil
     var launchWithMetalHUD: ((LCAppModel) -> Void)? = nil
     @StateObject private var controller = LiveBoardControllerInput()
     @StateObject private var artwork = LiveBoardArtworkStore()
@@ -22,6 +20,8 @@ struct StrataSwitchboard: View {
     @State private var addingGame = false
     @State private var customizing = false
     @State private var menuPanel = false
+    @State private var gamePanel = false
+    @AppStorage("LiveBoardFavorites", store: LCUtils.appGroupUserDefault) private var favorites = "[]"
     @State private var gameSheet: StrataGameSheet?
     @ObservedObject private var display = StrataExternalDisplay.shared
     @ObservedObject private var looks = StrataLooks.shared
@@ -29,9 +29,6 @@ struct StrataSwitchboard: View {
     @State private var newCategory = ""
     @State private var visible = false
     @State private var busy = false
-    @State private var choosingCover = false
-    @State private var coverKey = ""
-    @State private var artworkError: String?
     @Environment(\.scenePhase) private var phase
     private var libraries: [String: LiveBoardModeLibrary] { LiveBoardLibraryCache.decode(savedLibrary) }
     @AppStorage(LiveBoardSharedCategories.enabledKey, store: LCUtils.appGroupUserDefault) private var universalCategories = true
@@ -61,8 +58,8 @@ struct StrataSwitchboard: View {
                     .onChange(of: selected.flatMap { StrataGameColors.gradient(artwork, app: $0) }?.description) { _ in if let next = selected.flatMap({ StrataGameColors.gradient(artwork, app: $0) }) { lastGradient = next } }
                 liveBackdrop
                 VStack(alignment: .leading, spacing: 0) {
-                    statusBar.padding(.horizontal, margin).padding(.top, 10)
-                    categoryStrip.padding(.horizontal, margin).padding(.top, 4)
+                    statusBar.strataOccupied().padding(.horizontal, margin).padding(.top, 10)
+                    categoryStrip.strataOccupied().padding(.horizontal, margin).padding(.top, 4)
                     Spacer(minLength: 4)
                     ScrollViewReader { proxy in
                         ScrollView(.horizontal, showsIndicators: false) {
@@ -72,7 +69,7 @@ struct StrataSwitchboard: View {
                             .padding(.horizontal, margin)
                             .padding(.vertical, 8)
                         }
-                        .frame(height: tile + 64)
+                        .frame(height: tile + 64).strataOccupied()
                         .ignoresSafeArea(.container, edges: .horizontal)
                         .accessibilityIdentifier("switchboard.row")
                         .onChange(of: selectedKey) { key in
@@ -83,7 +80,7 @@ struct StrataSwitchboard: View {
                     }
                     if filtered.isEmpty { Text("No apps here. Add apps or change this category.").foregroundStyle(.secondary).padding(.horizontal, margin) }
                     Spacer(minLength: 4)
-                    shortcutButtons.frame(maxWidth: .infinity)
+                    shortcutButtons.strataOccupied().frame(maxWidth: .infinity)
                     Spacer(minLength: 4)
                     Divider().overlay(Color.white.opacity(0.12))
                     HStack {
@@ -92,26 +89,19 @@ struct StrataSwitchboard: View {
                         if controller.connected {
                             HStack(spacing: 18) { Label("Options", systemImage: controller.detailsSymbol); Label("Open", systemImage: controller.confirmSymbol) }
                         }
-                    }.font(.subheadline).padding(.horizontal, margin).padding(.vertical, 10)
+                    }.font(.subheadline).padding(.horizontal, margin).padding(.vertical, 10).strataOccupied()
                 }
             }
         }.foregroundStyle(.white)
         .background(StrataRotationLock())
         .onAppear { visible = true; restoreSelection(); bind() }
-        .modifier(StrataSwitchboardPanels(customizing: $customizing, menuPanel: $menuPanel, gameSheet: $gameSheet, app: selected, artwork: artwork, items: menuItems, dismissed: bind))
+        .modifier(StrataSwitchboardPanels(customizing: $customizing, menuPanel: $menuPanel, gamePanel: $gamePanel, gameSheet: $gameSheet, app: selected, artwork: artwork, items: menuItems, gameItems: selected.map(gameItems) ?? [], dismissed: bind))
         .strataGamePreview(selectedKey.isEmpty ? nil : selectedKey, active: visible && !busy)
         .onDisappear { visible = false; controller.stop(); audio.stop() }
         .onChange(of: category) { _ in if sounds && audible { audio.play() } }
         .onChange(of: phase) { value in if value == .active { busy = false; bind() } else { controller.stop() } }
         .onReceive(NotificationCenter.default.publisher(for: LiveBoardControllerInput.pauseNotification)) { _ in controller.stop() }
         .onReceive(NotificationCenter.default.publisher(for: LiveBoardControllerInput.resumeNotification)) { _ in busy = false; bind() }
-        .sheet(isPresented: $choosingCover, onDismiss: bind) {
-            LiveBoardWallpaperPicker { image in
-                if let image { do { try artwork.save(image, for: coverKey, kind: .cover, mode: "switchboard") } catch { artworkError = error.localizedDescription } }
-                choosingCover = false
-            }
-        }
-        .alert("Artwork", isPresented: Binding(get: { artworkError != nil }, set: { if !$0 { artworkError = nil } })) { Button("OK") { artworkError = nil } } message: { Text(artworkError ?? "") }
         .onChange(of: filtered.map(liveBoardAppKey)) { keys in if !keys.contains(selectedKey) { selectedKey = keys.first ?? "" } }
         .sheet(isPresented: $editingLibrary, onDismiss: bind) {
             NavigationView {
@@ -121,11 +111,12 @@ struct StrataSwitchboard: View {
                         ForEach(library.categories, id: \.self) { value in HStack { Text(value); Spacer(); Button("Remove") { update { $0.removeCategory(value) }; if category == value { category = nil } } } }
                     }
                     Section { Toggle("Same categories in every interface", isOn: Binding(get: { universalCategories }, set: { LiveBoardSharedCategories.setEnabled($0); universalCategories = $0 })); Toggle("Navigation sounds", isOn: $sounds) }
-                    Section("Hidden apps") {
-                        ForEach(apps.filter { library.hidden.contains(liveBoardAppKey($0)) }, id: \.self) { app in
-                            Button("Show \(customization.name(app))") { update { _ = $0.hidden.remove(liveBoardAppKey(app)) } }
-                        }
+                Section("Shown in this interface") {
+                    ForEach(apps, id: \.self) { app in
+                        let key = liveBoardAppKey(app)
+                        Toggle(customization.name(app), isOn: Binding(get: { !library.hidden.contains(key) }, set: { show in update { if show { $0.hidden.remove(key) } else { $0.hidden.insert(key) } } }))
                     }
+                }
                 }.navigationTitle("Switchboard Library")
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { editingLibrary = false } } }
             }.navigationViewStyle(.stack).strataControllerPanel()
@@ -163,21 +154,13 @@ struct StrataSwitchboard: View {
                                     .accessibilityLabel(customization.name(app))
                                     .accessibilityIdentifier("switchboard.tile." + key)
                                     .contextMenu {
-                                        Button("Launch", systemImage: "play.fill") { activate(app) }
+                                        ForEach(gameItems(app)) { item in Button(item.title, systemImage: item.symbol, action: item.action) }
+                                        Divider()
                                         if !(app.appInfo is StrataPhoneAppInfo) && !(app.appInfo is BuiltInSideStoreAppInfo) {
-                                            if let launchWithJIT { Button("Launch with JIT", systemImage: "bolt.fill") { controller.stop(); launchWithJIT(app) } }
                                             if let launchMultitask { Button("Multitask", systemImage: "rectangle.on.rectangle") { controller.stop(); launchMultitask(app) } }
-                                            if let launchInGameMode { Button("Request Game Mode", systemImage: "gamecontroller.fill") { controller.stop(); launchInGameMode(app) } }
                                             if let launchWithMetalHUD { Button("Launch with Metal HUD", systemImage: "gauge.with.dots.needle.67percent") { controller.stop(); launchWithMetalHUD(app) } }
                                         }
-                                        ForEach(StrataGameSheet.Page.allCases, id: \.self) { page in
-                                            Button(page.title, systemImage: page.symbol) { controller.stop(); gameSheet = StrataGameSheet(app: app, page: page) }
-                                        }
-                                        if StrataGameFolder.url(app) != nil { Button(StrataGameFolder.title, systemImage: "folder") { StrataGameFolder.open(app) } }
-                                        Button("App settings", systemImage: "gearshape") { controller.stop(); manage(app) }
-                                        Button("Choose cover artwork", systemImage: "photo") { coverKey = key; choosingCover = true; controller.stop() }
                                         StrataArrangeMenus(app: app, visible: items, all: apps, categories: state.categories, current: state.assignments[key]) { value in update { $0.assignments[key] = value } }
-                                        Button("Hide", systemImage: "eye.slash") { update { _ = $0.hidden.insert(key) } }
                                     }
     }
 
@@ -186,11 +169,19 @@ struct StrataSwitchboard: View {
         if look.style != .artwork {
             StrataBackdropView(look: look, colors: StrataLooks.colors(look, app: selected, store: artwork), playing: phase == .active && visible && !busy).ignoresSafeArea()
         }
+        StrataAmbientName(name: StrataHomeName.decode(savedHomeName), tint: look.style == .artwork ? nil : StrataLooks.tint(StrataLooks.colors(look, app: selected, store: artwork)), playing: phase == .active && visible && !busy).ignoresSafeArea()
     }
-    @ViewBuilder private var title: some View {
-        let name = StrataHomeName.decode(savedHomeName)
-        if name.text.isEmpty { Text("STRATA").font(.headline.weight(.semibold)).tracking(1.5) }
-        else { StrataHomeNameView(name: name, size: 19, playing: phase == .active && visible && !busy) }
+    private func gameItems(_ app: LCAppModel) -> [StrataMenuPanel.Item] {
+        let key = liveBoardAppKey(app)
+        return StrataGameMenu.items(app, favorite: favoriteKeys.contains(key), launch: { activate(app) },
+                                    design: { controller.stop(); gameSheet = StrataGameSheet(app: app) }, toggleFavorite: { toggleFavorite(key) },
+                                    settings: { controller.stop(); manage(app) })
+    }
+    private var favoriteKeys: [String] { (try? JSONDecoder().decode([String].self, from: Data(favorites.utf8))) ?? [] }
+    private func toggleFavorite(_ key: String) {
+        var keys = favoriteKeys
+        if keys.contains(key) { keys.removeAll { $0 == key } } else { keys.append(key) }
+        if let data = try? JSONEncoder().encode(keys), let text = String(data: data, encoding: .utf8) { favorites = text }
     }
     private var audible: Bool { phase == .active || UIApplication.shared.applicationState == .active }
     private func restoreSelection() {
@@ -200,9 +191,6 @@ struct StrataSwitchboard: View {
     private var menuItems: [StrataMenuPanel.Item] {
         var items: [StrataMenuPanel.Item] = []
         if display.canSend { items.append(.init(title: "Show on external display", symbol: "tv") { display.showOnExternal() }) }
-        if let app = selected {
-            for page in StrataGameSheet.Page.allCases { items.append(.init(title: page.title, symbol: page.symbol) { controller.stop(); gameSheet = StrataGameSheet(app: app, page: page) }) }
-        }
         items.append(.init(title: "Add game", symbol: "plus.circle") { controller.stop(); addingGame = true })
         items.append(.init(title: "Customize", symbol: "paintbrush") { controller.stop(); customizing = true })
         items.append(.init(title: "Categories & visibility", symbol: "tag") { editingLibrary = true })
@@ -214,7 +202,7 @@ struct StrataSwitchboard: View {
     }
     private var statusBar: some View {
         HStack(spacing: 14) {
-            title
+            Text("STRATA").font(.headline.weight(.semibold)).tracking(1.5)
             Spacer()
             StrataRefreshBadge()
             Text(Date(), style: .time).font(.headline.monospacedDigit())
@@ -233,7 +221,7 @@ struct StrataSwitchboard: View {
     private var shortcutButtons: some View {
         HStack(spacing: 22) {
             roundButton("square.grid.2x2.fill", label: "Manage apps", tint: .red) { controller.stop(); openManagement() }
-            roundButton("photo.fill", label: "Choose cover artwork", tint: .blue) { if let app = selected { coverKey = liveBoardAppKey(app); choosingCover = true; controller.stop() } }
+            roundButton("paintpalette.fill", label: "Game Design", tint: .blue) { if let app = selected { controller.stop(); gameSheet = StrataGameSheet(app: app) } }
             roundButton("gearshape.fill", label: "App settings", tint: .gray) { if let app = selected { controller.stop(); manage(app) } }
             StrataLayoutMenu(chooseInterface: { controller.stop(); openInterface() }, addGame: { controller.stop(); addingGame = true }, jitSetup: { controller.stop(); jitSetup = true },
                              categories: { editingLibrary = true }, customize: { controller.stop(); customizing = true }) {
@@ -254,7 +242,7 @@ struct StrataSwitchboard: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { busy = false }
     }
     private func bind() {
-        guard visible, !editingLibrary, !jitSetup, !addingGame, !customizing, !menuPanel, gameSheet == nil, !choosingCover, !busy else { return }
+        guard visible, !editingLibrary, !jitSetup, !addingGame, !customizing, !menuPanel, gameSheet == nil, !gamePanel, !busy else { return }
         controller.onCommand = { command in
             let items = filtered
             let index = items.firstIndex { liveBoardAppKey($0) == selectedKey } ?? 0
@@ -262,7 +250,7 @@ struct StrataSwitchboard: View {
             case .left: if index > 0 { selectedKey = liveBoardAppKey(items[index - 1]) }
             case .right: if index + 1 < items.count { selectedKey = liveBoardAppKey(items[index + 1]) }
             case .confirm: if let app = selected { activate(app) }
-            case .details: if let app = selected { controller.stop(); manage(app) }
+            case .details: if selected != nil { controller.stop(); gamePanel = true }
             case .back: openInterface()
             case .menu: controller.stop(); menuPanel = true
             default: break
@@ -275,15 +263,18 @@ struct StrataSwitchboard: View {
 private struct StrataSwitchboardPanels: ViewModifier {
     @Binding var customizing: Bool
     @Binding var menuPanel: Bool
+    @Binding var gamePanel: Bool
     @Binding var gameSheet: StrataGameSheet?
     let app: LCAppModel?
     let artwork: LiveBoardArtworkStore
     let items: [StrataMenuPanel.Item]
+    let gameItems: [StrataMenuPanel.Item]
     let dismissed: () -> Void
     func body(content: Content) -> some View {
         content
             .sheet(isPresented: $customizing, onDismiss: dismissed) { StrataCustomizeView(app: app, artwork: artwork, advanced: { EmptyView() }) }
             .sheet(isPresented: $menuPanel, onDismiss: dismissed) { StrataMenuPanel(items: items) }
+            .sheet(isPresented: $gamePanel, onDismiss: dismissed) { StrataMenuPanel(title: app.map { LiveBoardAppCustomization.shared.name($0) } ?? "Game", items: gameItems) }
             .sheet(item: $gameSheet, onDismiss: dismissed) { StrataGameSheetView(sheet: $0, artwork: artwork) }
     }
 }
