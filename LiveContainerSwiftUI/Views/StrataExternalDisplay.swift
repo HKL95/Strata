@@ -14,6 +14,8 @@ import UIKit
     private var original: (screen: UIScreen, mode: UIScreenMode?, overscan: UIScreen.OverscanCompensation)?
 
     private weak var external: UIWindowScene?
+    /// A UISceneAccessoryRegistration, which only exists from iOS 27.
+    private var registration: Any?
     private var remote: UIWindow?
     private var moved: [(window: UIWindow, scene: UIWindowScene, frame: CGRect)] = []
     private var timer: Timer?
@@ -45,9 +47,24 @@ import UIKit
         else if external != nil { state = "display ready, not in use" }
         else if UIScreen.screens.count > 1 { state = "display detected, but iOS is only mirroring it" }
         else { state = "no external display" }
-        return "Status: \(state). iOS \(UIDevice.current.systemVersion)."
+        let request = registration == nil ? "not requested" : "requested"
+        return "Status: \(state), \(request). iOS \(UIDevice.current.systemVersion)."
     }
 
+    /// From iOS 27 the system offers an external display only to a screen that asks for it. Asking here,
+    /// instead of declaring it in Info.plist, keeps it out of the apps Strata opens.
+    func register(retries: Int = 20) {
+        guard #available(iOS 27.0, *), registration == nil, enabled else { return }
+        guard let root = Self.appWindow?.rootViewController else {
+            if retries > 0 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.register(retries: retries - 1) }
+            }
+            return
+        }
+        let configuration = UISceneConfiguration()
+        configuration.delegateClass = StrataExternalSceneDelegate.self
+        registration = root.registerSceneAccessory(UISceneAccessory.externalNonInteractive(sceneConfiguration: configuration))
+    }
     func connect(_ scene: UIWindowScene) {
         external = scene
         keepOnPhone = false
@@ -78,6 +95,8 @@ import UIKit
     }
     func settingChanged() {
         keepOnPhone = false
+        register()
+        if #available(iOS 27.0, *) { (registration as? UISceneAccessoryRegistration)?.isEnabled = enabled }
         if let external { moved.forEach { fit($0.window, to: external) } }
         follow()
     }
@@ -182,8 +201,7 @@ import UIKit
     }
 }
 
-/// Named in Info.plist, so the Objective-C name must not change.
-@objc(StrataExternalSceneDelegate) final class StrataExternalSceneDelegate: NSObject, UIWindowSceneDelegate {
+final class StrataExternalSceneDelegate: NSObject, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         if let scene = scene as? UIWindowScene { StrataExternalDisplay.shared.connect(scene) }
     }
