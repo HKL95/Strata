@@ -14,8 +14,11 @@ import UIKit
     private var original: (screen: UIScreen, mode: UIScreenMode?, overscan: UIScreen.OverscanCompensation)?
 
     private weak var external: UIWindowScene?
-    /// A UISceneAccessoryRegistration, which only exists from iOS 27.
-    private var registration: Any?
+    /// iOS 27's UISceneAccessoryRegistration. Called by name because the build uses an older SDK.
+    private var registration: NSObject?
+    private var requesting = false
+    /// Holds the request. It has to stay on the iPhone, and Strata's own window moves to the display.
+    private var anchor: UIWindow?
     private var remote: UIWindow?
     private var moved: [(window: UIWindow, scene: UIWindowScene, frame: CGRect)] = []
     private var timer: Timer?
@@ -47,45 +50,75 @@ import UIKit
         else if external != nil { state = "display ready, not in use" }
         else if UIScreen.screens.count > 1 { state = "display detected, but iOS is only mirroring it" }
         else { state = "no external display" }
-        let request = registration == nil ? "not requested" : "requested"
+        let request = registration == nil ? "not requested" : requesting ? "requested" : "released for an app"
         return "Status: \(state), \(request). iOS \(UIDevice.current.systemVersion)."
     }
 
     /// From iOS 27 the system offers an external display only to a screen that asks for it. Asking here,
     /// instead of declaring it in Info.plist, keeps it out of the apps Strata opens.
     func register(retries: Int = 20) {
-        guard #available(iOS 27.0, *), registration == nil, enabled else { return }
-        guard let root = Self.appWindow?.rootViewController else {
+        guard registration == nil, enabled else { return }
+        let phone = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.screen == UIScreen.main && $0.session.role == .windowApplication }
+        guard let phone, Self.appWindow != nil else {
             if retries > 0 {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.register(retries: retries - 1) }
             }
             return
         }
-        let configuration = UISceneConfiguration()
+        let make = NSSelectorFromString("externalNonInteractiveSceneAccessoryWithConfiguration:")
+        let add = NSSelectorFromString("registerSceneAccessory:")
+        guard let accessoryClass = NSClassFromString("UISceneAccessory") as? NSObject.Type,
+              accessoryClass.responds(to: make), UIViewController.instancesRespond(to: add) else { return }
+
+        let holder = UIViewController()
+        holder.view.backgroundColor = .clear
+        let window = UIWindow(windowScene: phone)
+        window.frame = CGRect(x: 0, y: 0, width: 1, height: 1)
+        window.windowLevel = .normal + 1
+        window.isUserInteractionEnabled = false
+        window.rootViewController = holder
+        window.isHidden = false
+
+        let configuration = UISceneConfiguration(name: nil, sessionRole: UISceneSession.Role(rawValue: "UIWindowSceneSessionRoleExternalDisplayNonInteractive"))
         configuration.delegateClass = StrataExternalSceneDelegate.self
-        registration = root.registerSceneAccessory(UISceneAccessory.externalNonInteractive(sceneConfiguration: configuration))
-    }
-    func connect(_ scene: UIWindowScene) {
-        external = scene
-        keepOnPhone = false
-        refresh(retries: 10)
-        timer?.invalidate()
+        guard let accessory = accessoryClass.perform(make, with: configuration)?.takeUnretainedValue(),
+              let result = holder.perform(add, with: accessory)?.takeUnretainedValue() as? NSObject else {
+            window.isHidden = true
+            return
+        }
+        anchor = window
+        registration = result
+        requesting = true
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
             Task { @MainActor in StrataExternalDisplay.shared.follow() }
         }
     }
+    /// While an app is open Strata withdraws its request, so iOS treats the display as if Strata never asked.
+    private func request(_ wanted: Bool) {
+        guard let registration, requesting != wanted, registration.responds(to: NSSelectorFromString("setEnabled:")) else { return }
+        requesting = wanted
+        registration.setValue(wanted, forKey: "enabled")
+    }
+    func connect(_ scene: UIWindowScene) {
+        guard scene !== external else { return }
+        external = scene
+        follow()
+    }
     func disconnect(_ scene: UIScene) {
         guard scene === external else { return }
-        timer?.invalidate(); timer = nil
+        // Unplugged, rather than withdrawn for an app.
+        if requesting { keepOnPhone = false }
         restore()
         external = nil
         publish()
     }
     /// Only Strata's own screens belong on the external display. Call before opening anything else.
     func yieldToApp() {
-        guard external != nil else { return }
+        guard registration != nil else { return }
         appRequested = Date()
         restore()
+        request(false)
     }
     func showOnPhone() { keepOnPhone = true; restore(); publish() }
     func showOnExternal() { keepOnPhone = false; appRequested = nil; follow() }
@@ -96,7 +129,6 @@ import UIKit
     func settingChanged() {
         keepOnPhone = false
         register()
-        if #available(iOS 27.0, *) { (registration as? UISceneAccessoryRegistration)?.isEnabled = enabled }
         if let external { moved.forEach { fit($0.window, to: external) } }
         follow()
     }
@@ -121,28 +153,26 @@ import UIKit
     }
     private func follow() {
         defer { publish() }
-        if !enabled || keepOnPhone { restore(); return }
-        if appOnScreen { appRequested = nil; restore(); return }
+        guard external != nil || !requesting else { return }
+        if !enabled { restore(); request(false); return }
+        if appOnScreen { appRequested = nil; restore(); request(false); return }
         // Give an app that was just requested time to appear before taking the display back.
         if let requested = appRequested, Date().timeIntervalSince(requested) < 8 { return }
         appRequested = nil
+        request(true)
+        if keepOnPhone { restore(); return }
         refresh()
         // The display's size can change after the window is attached.
         if let external, external.coordinateSpace.bounds.size != fittedSize { moved.forEach { fit($0.window, to: external) } }
     }
-    /// Applies the current setting. Retries while the iPhone window is still being created.
-    func refresh(retries: Int = 0) {
+    /// Moves Strata to the display. The timer tries again if the iPhone window isn't ready yet.
+    private func refresh() {
         guard let external, enabled else { restore(); return }
         guard moved.isEmpty else { return }
         let phone = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0 !== external && $0.screen == UIScreen.main }
         let windows = phone?.windows.filter { !$0.isHidden && $0.windowLevel == .normal } ?? []
-        guard let phone, !windows.isEmpty else {
-            if retries > 0 {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.refresh(retries: retries - 1) }
-            }
-            return
-        }
+        guard let phone, !windows.isEmpty else { return }
         // Use the display's highest resolution. Apple requires the mode to be set before a window is attached.
         let screen = external.screen
         if original == nil { original = (screen, screen.currentMode, screen.overscanCompensation) }

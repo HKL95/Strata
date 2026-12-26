@@ -8,6 +8,9 @@ brew install ldid
 # move lc to working folder
 mv "$archive_path.xcarchive/Products/Applications" Payload
 
+# mark the binaries as built for the SDK the 4.0 release used; iOS decides from this how apps get an external display
+python3 .github/stamp_sdk.py Payload/LiveContainer.app 27.2 || exit 1
+
 # temporarily move sidestore support framrwork to tmp before zip
 mkdir tmp
 mv Payload/LiveContainer.app/Frameworks/SideStoreSupport.framework ./tmp
