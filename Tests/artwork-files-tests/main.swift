@@ -26,3 +26,11 @@ precondition(files.visibleURL("/escape.jpg") == nil)
 precondition(files.existingURL("../old.jpg") == nil)
 precondition(LiveBoardArtworkFiles.folder(mode: "ios", kind: "cover") == nil)
 print("PASS: artwork migration preserves bytes and mode assignments, legacy fallback, missing files, recovery copies, repeat migration and path containment.")
+
+let perMode = ["switchboard:cover:local:A.app": "s.jpg", "cinematic:cover:local:A.app": "c.jpg", "cover:local:B.app": "b.jpg"]
+precondition(LiveBoardArtworkFiles.assigned(perMode, kind: "cover", key: "local:A.app") == "c.jpg")
+precondition(LiveBoardArtworkFiles.assigned(perMode, kind: "cover", key: "local:B.app") == "b.jpg")
+precondition(LiveBoardArtworkFiles.assigned(perMode, kind: "portrait", key: "local:A.app") == nil)
+var sharedMap = perMode; sharedMap[LiveBoardArtworkFiles.sharedID(kind: "cover", key: "local:A.app")] = "new.jpg"
+precondition(LiveBoardArtworkFiles.assigned(sharedMap, kind: "cover", key: "local:A.app") == "new.jpg")
+print("PASS: one picture per game serves every interface, with earlier per-interface pictures as fallback.")

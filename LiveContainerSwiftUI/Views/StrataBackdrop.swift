@@ -378,3 +378,59 @@ fragment float4 st_fragment(StVertex input [[stage_in]], constant float4 *u [[bu
 }
 """
 }
+
+/// The selected game's own background, picture or video, for interfaces that otherwise show its colours.
+struct StrataGamePicture: View {
+    let app: LCAppModel?
+    @ObservedObject var artwork: LiveBoardArtworkStore
+    let look: StrataLook
+    let playing: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shown: Shown?
+    @State private var settled: String?
+    private struct Shown: Equatable {
+        let id: String
+        let image: UIImage
+        static func == (left: Self, right: Self) -> Bool { left.id == right.id }
+    }
+    private enum Target { case none, pending, picture(Shown) }
+    private var key: String? { app.map(liveBoardAppKey) }
+    private var target: Target {
+        guard let key else { return .none }
+        if let image = artwork.image(for: key, kind: .background) { return .picture(Shown(id: "\(key):\(ObjectIdentifier(image).hashValue)", image: image)) }
+        return artwork.hasArtwork(for: key, kind: .background) ? .pending : .none
+    }
+    private var targetID: String {
+        switch target { case .none: return "none:" + (key ?? ""); case .pending: return "pending:" + (key ?? ""); case .picture(let item): return item.id }
+    }
+    private var video: URL? { look.style == .artwork ? key.flatMap { artwork.motionURL(for: $0, kind: .background) } : nil }
+    /// Under an effect a still picture shows through as chosen; a video never does.
+    private var strength: Double {
+        guard shown != nil else { return 0 }
+        if look.style == .artwork { return 1 }
+        return key.flatMap { artwork.motionURL(for: $0, kind: .background) } == nil ? look.artwork : 0
+    }
+    var body: some View {
+        Color.clear
+            .overlay {
+                ZStack {
+                    LiveBoardCrossfadeImage(image: shown?.image, id: shown?.id ?? "", animated: !reduceMotion)
+                    if let video, settled == key, !reduceMotion, playing { StrataMotionView(url: video, playing: true, maxPixels: 960).id(video).transition(.identity) }
+                    // Keeps names and tiles readable over any picture.
+                    Color.black.opacity(0.28)
+                }.opacity(strength)
+            }
+            .clipped().allowsHitTesting(false).accessibilityHidden(true)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: strength)
+            .task(id: targetID) {
+                switch target {
+                case .none: shown = nil
+                case .pending: return
+                case .picture(let item): shown = item
+                }
+                // Videos wait until the selection settles.
+                try? await Task.sleep(nanoseconds: 450_000_000)
+                if !Task.isCancelled { settled = key }
+            }
+    }
+}

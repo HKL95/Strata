@@ -138,7 +138,7 @@ struct StrataSwitchboard: View {
                                                 .minimumScaleFactor(0.6).frame(width: tile + 10).opacity(isSelected ? 1 : 0)
                                             ZStack {
                                                 Color(white: 0.2)
-                                                if let cover = artwork.image(for: key, kind: .cover, mode: "switchboard") {
+                                                if let cover = artwork.tile(for: key, kind: .cover) {
                                                     Image(uiImage: cover).resizable().scaledToFill()
                                                 } else { LiveBoardIconImage(app: app, dark: false).scaledToFit() }
                                             }
@@ -165,10 +165,11 @@ struct StrataSwitchboard: View {
     }
 
     @ViewBuilder private var liveBackdrop: some View {
-        let look = looks.look(for: selected.map(liveBoardAppKey))
+        let look = looks.backdrop(selected.map(liveBoardAppKey), video: selected.map { artwork.motionURL(for: liveBoardAppKey($0), kind: .background) != nil } ?? false)
         if look.style != .artwork {
             StrataBackdropView(look: look, colors: StrataLooks.colors(look, app: selected, store: artwork), playing: phase == .active && visible && !busy).ignoresSafeArea()
         }
+        StrataGamePicture(app: selected, artwork: artwork, look: look, playing: phase == .active && visible && !busy).ignoresSafeArea()
         StrataAmbientName(name: StrataHomeName.decode(savedHomeName), tint: look.style == .artwork ? nil : StrataLooks.tint(StrataLooks.colors(look, app: selected, store: artwork)), playing: phase == .active && visible && !busy).ignoresSafeArea()
     }
     private func gameItems(_ app: LCAppModel) -> [StrataMenuPanel.Item] {

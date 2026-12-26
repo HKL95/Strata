@@ -47,11 +47,19 @@ import AVFoundation
             if let url = files.existingURL(filename) { try? FileManager.default.removeItem(at: url) }
         }
     }
-    func image(for key: String, kind: Kind, mode: String = "bigPicture") -> UIImage? {
-        let id = mode + ":" + kind.rawValue + ":" + key
+    private func assigned(_ key: String, _ kind: Kind) -> String? { LiveBoardArtworkFiles.assigned(mappings, kind: kind.rawValue, key: key) }
+    /// The kind a tile should use: its own, or the other cover when only that one was chosen.
+    private func tileKind(_ key: String, _ kind: Kind) -> Kind {
+        let other: Kind = kind == .portrait ? .cover : .portrait
+        return !hasArtwork(for: key, kind: kind) && hasArtwork(for: key, kind: other) ? other : kind
+    }
+    func tile(for key: String, kind: Kind) -> UIImage? { image(for: key, kind: tileKind(key, kind)) }
+    func tileMotion(for key: String, kind: Kind) -> URL? { motionURL(for: key, kind: tileKind(key, kind)) }
+    func image(for key: String, kind: Kind) -> UIImage? {
+        let id = kind.rawValue + ":" + key
         if let cached = cache.object(forKey: id as NSString) { return cached }
         guard !missing.contains(id), requests[id] == nil else { return nil }
-        guard let filename = mappings[id] ?? (mode == "bigPicture" ? mappings[kind.rawValue + ":" + key] : nil), let url = files.existingURL(filename) else { missing.insert(id); return nil }
+        guard let filename = assigned(key, kind), let url = files.existingURL(filename) else { missing.insert(id); return nil }
         let token = UUID(); requests[id] = token
         let maximum = kind == .background ? 1600 : 640
         Task { [weak self] in
@@ -84,74 +92,73 @@ import AVFoundation
     }
 
     /// Cache-only lookup; never starts a decode. Used for same-frame fallbacks.
-    func cachedImage(for key: String, kind: Kind, mode: String = "bigPicture") -> UIImage? {
-        cache.object(forKey: (mode + ":" + kind.rawValue + ":" + key) as NSString)
+    func cachedImage(for key: String, kind: Kind) -> UIImage? {
+        cache.object(forKey: (kind.rawValue + ":" + key) as NSString)
     }
     /// True when user artwork is assigned (and not known to be unreadable), even if it is still decoding.
     /// Lets the backdrop keep the outgoing image instead of flashing the icon-derived fallback.
-    func hasArtwork(for key: String, kind: Kind, mode: String = "bigPicture") -> Bool {
-        let id = mode + ":" + kind.rawValue + ":" + key
+    func hasArtwork(for key: String, kind: Kind) -> Bool {
+        let id = kind.rawValue + ":" + key
         if cache.object(forKey: id as NSString) != nil { return true }
         guard !missing.contains(id) else { return false }
-        return mappings[id] != nil || (mode == "bigPicture" && mappings[kind.rawValue + ":" + key] != nil)
+        return assigned(key, kind) != nil
     }
     /// Starts background decodes so neighbouring selections are ready before the user reaches them.
-    func prefetch(_ keys: [String], kinds: [Kind], mode: String = "bigPicture") {
-        for key in keys { for kind in kinds { _ = image(for: key, kind: kind, mode: mode) } }
+    func prefetch(_ keys: [String], kinds: [Kind]) {
+        for key in keys { for kind in kinds { _ = image(for: key, kind: kind) } }
     }
 
     /// The assigned GIF or video for this slot, if it has one.
-    func motionURL(for key: String, kind: Kind, mode: String = "bigPicture") -> URL? {
-        guard let filename = mappings[mode + ":" + kind.rawValue + ":" + key],
+    func motionURL(for key: String, kind: Kind) -> URL? {
+        guard let filename = assigned(key, kind),
               LiveBoardArtworkFiles.motionExtensions.contains((filename as NSString).pathExtension.lowercased()) else { return nil }
         return files.existingURL(filename)
     }
     /// Copies a GIF or short video unchanged so it keeps its animation.
-    func saveMotion(_ source: URL, for key: String, kind: Kind, mode: String = "bigPicture") throws {
+    func saveMotion(_ source: URL, for key: String, kind: Kind) throws {
         let ext = source.pathExtension.lowercased()
         guard LiveBoardArtworkFiles.motionExtensions.contains(ext) else { throw CocoaError(.fileReadUnsupportedScheme) }
         let size = (try source.resourceValues(forKeys: [.fileSizeKey])).fileSize ?? 0
         guard size <= 100 * 1024 * 1024 else { throw CocoaError(.fileReadTooLarge) }
         try files.prepare()
-        let id = mode + ":" + kind.rawValue + ":" + key
-        guard let folder = LiveBoardArtworkFiles.folder(mode: mode, kind: kind.rawValue) else { throw CocoaError(.fileWriteInvalidFileName) }
+        let id = kind.rawValue + ":" + key
+        guard let folder = LiveBoardArtworkFiles.folder(mode: "shared", kind: kind.rawValue) else { throw CocoaError(.fileWriteInvalidFileName) }
         let filename = folder + "/" + LiveBoardArtworkFiles.filename(key: key, ext: ext)
         guard let url = files.visibleURL(filename) else { throw CocoaError(.fileWriteInvalidFileName) }
         try FileManager.default.copyItem(at: source, to: url)
         var map = mappings
-        var previousFiles = [map[id]].compactMap { $0 }
-        if mode == "bigPicture", let legacy = map.removeValue(forKey: kind.rawValue + ":" + key) { previousFiles.append(legacy) }
-        map[id] = filename; mappingCache = map; defaults.set(map, forKey: "LiveBoardConsoleArtwork")
+        // One picture for every interface: it replaces whatever each of them had.
+        let previousFiles = LiveBoardArtworkFiles.ids(kind: kind.rawValue, key: key).compactMap { map.removeValue(forKey: $0) }
+        map[LiveBoardArtworkFiles.sharedID(kind: kind.rawValue, key: key)] = filename; mappingCache = map; defaults.set(map, forKey: "LiveBoardConsoleArtwork")
         removeUnreferenced(previousFiles, mappings: map)
         writeIndex()
         requests[id] = nil; missing.remove(id); cache.removeObject(forKey: id as NSString); revision += 1
     }
 
-    func save(_ image: UIImage, for key: String, kind: Kind, mode: String = "bigPicture") throws {
+    func save(_ image: UIImage, for key: String, kind: Kind) throws {
         let factor = min(1, 2400 / max(image.size.width, image.size.height))
         let size = CGSize(width: image.size.width * factor, height: image.size.height * factor)
         let format = UIGraphicsImageRendererFormat(); format.scale = 1
         let resized = UIGraphicsImageRenderer(size: size, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
         guard let data = resized.jpegData(compressionQuality: 0.9) else { throw CocoaError(.fileWriteUnknown) }
         try files.prepare()
-        let id = mode + ":" + kind.rawValue + ":" + key
-        guard let folder = LiveBoardArtworkFiles.folder(mode: mode, kind: kind.rawValue) else { throw CocoaError(.fileWriteInvalidFileName) }
+        let id = kind.rawValue + ":" + key
+        guard let folder = LiveBoardArtworkFiles.folder(mode: "shared", kind: kind.rawValue) else { throw CocoaError(.fileWriteInvalidFileName) }
         let filename = folder + "/" + LiveBoardArtworkFiles.filename(key: key)
         guard let url = files.visibleURL(filename) else { throw CocoaError(.fileWriteInvalidFileName) }
         try data.write(to: url, options: .atomic)
         var map = mappings
-        var previousFiles = [map[id]].compactMap { $0 }
-        if mode == "bigPicture", let legacy = map.removeValue(forKey: kind.rawValue + ":" + key) { previousFiles.append(legacy) }
-        map[id] = filename; mappingCache = map; defaults.set(map, forKey: "LiveBoardConsoleArtwork")
+        // One picture for every interface: it replaces whatever each of them had.
+        let previousFiles = LiveBoardArtworkFiles.ids(kind: kind.rawValue, key: key).compactMap { map.removeValue(forKey: $0) }
+        map[LiveBoardArtworkFiles.sharedID(kind: kind.rawValue, key: key)] = filename; mappingCache = map; defaults.set(map, forKey: "LiveBoardConsoleArtwork")
         removeUnreferenced(previousFiles, mappings: map)
         writeIndex()
         requests[id] = nil; missing.remove(id); cache.setObject(resized, forKey: id as NSString, cost: Int(resized.size.width * resized.size.height * 4)); revision += 1
     }
-    func remove(for key: String, kind: Kind, mode: String = "bigPicture") {
-        let id = mode + ":" + kind.rawValue + ":" + key
+    func remove(for key: String, kind: Kind) {
+        let id = kind.rawValue + ":" + key
         var map = mappings
-        var removed = [map.removeValue(forKey: id)].compactMap { $0 }
-        if mode == "bigPicture", let legacy = map.removeValue(forKey: kind.rawValue + ":" + key) { removed.append(legacy) }
+        let removed = LiveBoardArtworkFiles.ids(kind: kind.rawValue, key: key).compactMap { map.removeValue(forKey: $0) }
         mappingCache = map
         defaults.set(map, forKey: "LiveBoardConsoleArtwork")
         removeUnreferenced(removed, mappings: map)

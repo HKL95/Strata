@@ -234,9 +234,9 @@ extension View {
     /// Artwork first (background, poster, then cover from any interface); `pending` while assigned artwork
     /// is still decoding so callers keep their current colours instead of flashing the icon's.
     static func artworkSource(_ store: LiveBoardArtworkStore, key: String) -> (image: UIImage?, pending: Bool) {
-        let sources: [(LiveBoardArtworkStore.Kind, [String])] = [(.background, ["cinematic", "bigPicture"]), (.portrait, ["bigPicture"]), (.cover, ["switchboard", "bigPicture", "cinematic"])]
-        for (kind, modes) in sources { for mode in modes { if let image = store.image(for: key, kind: kind, mode: mode) { return (image, false) } } }
-        for (kind, modes) in sources where modes.contains(where: { store.hasArtwork(for: key, kind: kind, mode: $0) }) { _ = kind; return (nil, true) }
+        let kinds: [LiveBoardArtworkStore.Kind] = [.background, .portrait, .cover]
+        for kind in kinds { if let image = store.image(for: key, kind: kind) { return (image, false) } }
+        if kinds.contains(where: { store.hasArtwork(for: key, kind: $0) }) { return (nil, true) }
         return (nil, false)
     }
     /// Colours for an app: from its artwork, or its icon only when it has no artwork. nil while artwork loads.

@@ -25,7 +25,7 @@ struct LiveBoardConsoleScreen: View {
     @AppStorage(StrataHomeName.key, store: LCUtils.appGroupUserDefault) private var savedHomeName = ""
     private var homeName: StrataHomeName { StrataConsoleCache.homeName(savedHomeName) }
     @ObservedObject private var looks = StrataLooks.shared
-    private var backgroundVideo: URL? { selected.flatMap { artwork.motionURL(for: liveBoardAppKey($0), kind: .background, mode: mode) } }
+    private var backgroundVideo: URL? { selected.flatMap { artwork.motionURL(for: liveBoardAppKey($0), kind: .background) } }
     private var shownLook: StrataLook { looks.backdrop(selected.map(liveBoardAppKey), video: backgroundVideo != nil) }
     @AppStorage("StrataCinematicWideTiles", store: LCUtils.appGroupUserDefault) private var wideTiles = false
     private func layout(_ landscape: Bool) -> LiveBoardConsoleLayout {
@@ -208,10 +208,10 @@ struct LiveBoardConsoleScreen: View {
     private var backdropTarget: BackdropTarget {
         guard let app = selected else { return .empty }
         let key = liveBoardAppKey(app)
-        if let image = artwork.image(for: key, kind: .background, mode: mode) {
+        if let image = artwork.image(for: key, kind: .background) {
             return .layer(BackdropLayer(id: "art:\(key):\(ObjectIdentifier(image).hashValue)", image: image, iconApp: nil))
         }
-        if artwork.hasArtwork(for: key, kind: .background, mode: mode) { return .pending }
+        if artwork.hasArtwork(for: key, kind: .background) { return .pending }
         if let image = LiveBoardIconStore.background(app, dark: darkIcons) {
             return .layer(BackdropLayer(id: "icon:\(key):\(ObjectIdentifier(image).hashValue)", image: image, iconApp: app))
         }
@@ -276,8 +276,8 @@ struct LiveBoardConsoleScreen: View {
         func keys(_ radius: Int) -> [String] {
             (max(0, index - radius)...min(apps.count - 1, index + radius)).map { liveBoardAppKey(apps[$0]) }
         }
-        artwork.prefetch(keys(3), kinds: bigPicture ? [.cover, .portrait] : [.cover], mode: mode)
-        artwork.prefetch(keys(1), kinds: [.background], mode: mode)
+        artwork.prefetch(keys(3), kinds: [.cover, .portrait])
+        artwork.prefetch(keys(1), kinds: [.background])
     }
     private func header(landscape: Bool) -> some View {
         HStack(spacing: landscape ? 18 : 6) {
@@ -476,7 +476,7 @@ struct LiveBoardConsoleScreen: View {
         for position in [index + 1, index - 1, index + 2, index - 2] where list.indices.contains(position) {
             guard !Task.isCancelled else { return }
             let app = list[position]
-            if !artwork.hasArtwork(for: liveBoardAppKey(app), kind: .background, mode: mode) { _ = LiveBoardIconStore.background(app, dark: darkIcons) }
+            if !artwork.hasArtwork(for: liveBoardAppKey(app), kind: .background) { _ = LiveBoardIconStore.background(app, dark: darkIcons) }
             try? await Task.sleep(nanoseconds: 30_000_000)
         }
     }
@@ -491,7 +491,7 @@ struct LiveBoardConsoleScreen: View {
         let primary: LiveBoardArtworkStore.Kind = bigPicture && !selected ? .portrait : .cover
         let secondary: LiveBoardArtworkStore.Kind = primary == .cover ? .portrait : .cover
         // While the newly needed kind decodes, show the other already-cached kind instead of a dark tile.
-        let image = artwork.image(for: key, kind: primary, mode: mode) ?? (bigPicture ? artwork.cachedImage(for: key, kind: secondary, mode: mode) : nil)
+        let image = artwork.tile(for: key, kind: primary) ?? (bigPicture ? artwork.cachedImage(for: key, kind: secondary) : nil)
         let shape = RoundedRectangle(cornerRadius: bigPicture ? 5 : 18, style: .continuous)
         return ZStack {
             Color(white: 0.08)
@@ -501,7 +501,7 @@ struct LiveBoardConsoleScreen: View {
                 LiveBoardIconImage(app: app, dark: darkIcons).frame(width: bigPicture ? h * 0.65 : h, height: bigPicture ? h * 0.65 : h)
             }
             // Only the selected tile animates, to keep scrolling smooth.
-            if selected, motionKey == key, !reduceMotion, !launching, let url = artwork.motionURL(for: key, kind: primary, mode: mode) {
+            if selected, motionKey == key, !reduceMotion, !launching, let url = artwork.tileMotion(for: key, kind: primary) {
                 StrataMotionView(url: url, playing: scenePhase == .active && consoleVisible, maxPixels: 480)
                     .frame(width: w, height: h).allowsHitTesting(false).id(url)
             }

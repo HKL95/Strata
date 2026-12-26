@@ -13,33 +13,30 @@ enum StrataArtSlot: String, CaseIterable, Identifiable {
     }
     var guidance: String {
         switch self {
-        case .background: return "Fills the whole screen behind the game in Cinematic and Big Picture. Wide pictures, videos and GIFs look best."
-        case .cover: return "The game’s tile in Cinematic, Big Picture, Switchboard and Arcade. The middle of the picture always stays visible."
-        case .portrait: return "The tall poster in Shelf and in Big Picture’s row. Pick a picture that is taller than it is wide."
+        case .background: return "Fills the screen behind the game in every interface. Wide pictures, videos and GIFs look best."
+        case .cover: return "The game’s tile in every interface. Some tiles are square and some are wide, so keep the important part in the middle."
+        case .portrait: return "The tall poster in Shelf and Big Picture. Optional: without it, they use the cover."
         }
     }
     var ratio: CGFloat { self == .background ? 16 / 9 : self == .cover ? 1 : 0.68 }
     var kind: LiveBoardArtworkStore.Kind { self == .background ? .background : self == .cover ? .cover : .portrait }
-    var modes: [String] { self == .background ? ["cinematic", "bigPicture"] : self == .cover ? ["cinematic", "bigPicture", "switchboard"] : ["bigPicture"] }
 
     @MainActor func image(_ key: String, _ store: LiveBoardArtworkStore) -> UIImage? {
-        for mode in modes { if let image = store.image(for: key, kind: kind, mode: mode) { return image } }
-        return nil
+        self == .background ? store.image(for: key, kind: kind) : store.tile(for: key, kind: kind)
     }
     @MainActor func motion(_ key: String, _ store: LiveBoardArtworkStore) -> URL? {
-        for mode in modes { if let url = store.motionURL(for: key, kind: kind, mode: mode) { return url } }
-        return nil
+        store.motionURL(for: key, kind: kind)
     }
-    @MainActor func isSet(_ key: String, _ store: LiveBoardArtworkStore) -> Bool { modes.contains { store.hasArtwork(for: key, kind: kind, mode: $0) } }
+    @MainActor func isSet(_ key: String, _ store: LiveBoardArtworkStore) -> Bool { store.hasArtwork(for: key, kind: kind) }
     @MainActor func save(_ image: UIImage, _ key: String, _ store: LiveBoardArtworkStore) throws {
-        for mode in modes { try store.save(image, for: key, kind: kind, mode: mode) }
+        try store.save(image, for: key, kind: kind)
     }
     @MainActor func saveMotion(_ url: URL, _ key: String, _ store: LiveBoardArtworkStore) throws {
-        for mode in modes { try store.saveMotion(url, for: key, kind: kind, mode: mode) }
+        try store.saveMotion(url, for: key, kind: kind)
         // A video plays on its own, so an effect picked earlier for this game would hide it.
         if self == .background, let own = StrataLooks.shared.own(key), own.style != .artwork { StrataLooks.shared.set(nil, for: key) }
     }
-    @MainActor func remove(_ key: String, _ store: LiveBoardArtworkStore) { for mode in modes { store.remove(for: key, kind: kind, mode: mode) } }
+    @MainActor func remove(_ key: String, _ store: LiveBoardArtworkStore) { store.remove(for: key, kind: kind) }
 }
 
 /// Everything about how one game looks and sounds, in one place.
@@ -58,7 +55,7 @@ struct StrataGameDesign: View {
             VStack(alignment: .leading, spacing: 26) {
                 StrataDesignPreview(app: app, artwork: artwork)
                 VStack(alignment: .leading, spacing: 12) {
-                    heading("Pictures", "Tap one to change it, from Photos or the web.")
+                    heading("Pictures", "Set once, used in every interface. Tap one to change it.")
                     HStack(alignment: .top, spacing: 12) { ForEach(StrataArtSlot.allCases) { slot in slotCard(slot) } }
                 }
                 VStack(alignment: .leading, spacing: 12) {

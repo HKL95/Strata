@@ -47,10 +47,8 @@ struct StrataGalleryScreen: View {
     @State private var busy = false
     @State private var details = false
     @State private var detailsIndex = 0
-    @State private var shownBackground: Background?
     @State private var lastGradient: [Color] = [Color(white: 0.16), Color(white: 0.06)]
 
-    private struct Background: Equatable { let id: String; let image: UIImage; static func == (l: Self, r: Self) -> Bool { l.id == r.id } }
 
     private var libraries: [String: LiveBoardModeLibrary] { LiveBoardLibraryCache.decode(savedLibrary) }
     private var library: LiveBoardModeLibrary { _ = universalCategories; return LiveBoardSharedCategories.library(libraries, mode: style.rawValue) }
@@ -68,32 +66,13 @@ struct StrataGalleryScreen: View {
     private var favoriteKeys: [String] { (try? JSONDecoder().decode([String].self, from: Data(favorites.utf8))) ?? [] }
 
     // MARK: Artwork reuse
-    private func art(_ app: LCAppModel, _ kind: LiveBoardArtworkStore.Kind, square: Bool = false) -> UIImage? {
-        let key = liveBoardAppKey(app)
-        // Square tiles only take square (Switchboard) covers; wide covers would be cropped to their middle.
-        let modes: [String] = kind == .background ? ["cinematic", "bigPicture"] : kind == .portrait ? ["bigPicture"] : square ? ["switchboard"] : ["bigPicture", "cinematic", "switchboard"]
-        for mode in modes { if let image = artwork.image(for: key, kind: kind, mode: mode) { return image } }
-        return nil
-    }
-    /// nil while assigned artwork is still decoding, so the previous background stays on screen.
-    private func resolveBackground() -> Background? {
-        guard let app = selected else { return nil }
-        let key = liveBoardAppKey(app)
-        for (kind, modes) in [(LiveBoardArtworkStore.Kind.background, ["cinematic", "bigPicture"]), (.cover, ["bigPicture", "cinematic"])] {
-            for mode in modes { if let image = artwork.image(for: key, kind: kind, mode: mode) { return Background(id: "art:\(key):\(ObjectIdentifier(image).hashValue)", image: image) } }
-            if modes.contains(where: { artwork.hasArtwork(for: key, kind: kind, mode: $0) }) { return nil }
-        }
-        if let image = LiveBoardIconStore.background(app, dark: false) { return Background(id: "icon:\(key)", image: image) }
-        return nil
-    }
     private func prefetch() {
         let items = filtered; guard !items.isEmpty else { return }
         let index = selectedIndex, radius = style.isGrid ? gridColumns : 3
         let keys = (max(0, index - radius)...min(items.count - 1, index + radius)).map { liveBoardAppKey(items[$0]) }
-        artwork.prefetch(keys, kinds: [.portrait, .cover], mode: "bigPicture")
+        artwork.prefetch(keys, kinds: [.portrait, .cover])
         let near = (max(0, index - 1)...min(items.count - 1, index + 1)).map { liveBoardAppKey(items[$0]) }
-        artwork.prefetch(near, kinds: [.background], mode: "cinematic")
-        artwork.prefetch(keys, kinds: [.cover], mode: "switchboard")
+        artwork.prefetch(near, kinds: [.background])
     }
 
     // MARK: Body
@@ -131,14 +110,10 @@ struct StrataGalleryScreen: View {
     }
 
     // MARK: Shared pieces
-    private func backdrop(_ background: Background?, size: CGSize) -> some View {
-        LiveBoardCrossfadeImage(image: background?.image, id: background?.id ?? "", animated: !reduceMotion)
-            .frame(width: size.width, height: size.height).clipped().ignoresSafeArea()
-    }
     private func tileImage(_ app: LCAppModel, kind: LiveBoardArtworkStore.Kind, width: CGFloat, height: CGFloat, radius: CGFloat, iconFill: Bool = false) -> some View {
         ZStack {
             Color(white: 0.16)
-            if let image = art(app, kind, square: abs(width - height) < 1) { Image(uiImage: image).resizable().scaledToFill() }
+            if let image = artwork.tile(for: liveBoardAppKey(app), kind: kind) { Image(uiImage: image).resizable().scaledToFill() }
             else if iconFill { LiveBoardIconImage(app: app, dark: false).scaledToFill() }
             else { LiveBoardIconImage(app: app, dark: false).scaledToFit().padding(min(width, height) * 0.14) }
         }
@@ -233,10 +208,11 @@ struct StrataGalleryScreen: View {
     private var gradientColors: [Color]? { selected.flatMap { StrataGameColors.gradient(artwork, app: $0) } }
     private func gameGradient() -> some View {
         let colors = gradientColors ?? lastGradient
-        let look = looks.look(for: selected.map(liveBoardAppKey))
+        let look = looks.backdrop(selected.map(liveBoardAppKey), video: selected.map { artwork.motionURL(for: liveBoardAppKey($0), kind: .background) != nil } ?? false)
         return ZStack {
             LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
             if look.style != .artwork { StrataBackdropView(look: look, colors: StrataLooks.colors(look, app: selected, store: artwork), playing: phase == .active && visible && !busy).transition(.opacity) }
+            StrataGamePicture(app: selected, artwork: artwork, look: look, playing: phase == .active && visible && !busy)
             StrataAmbientName(name: StrataHomeName.decode(savedHomeName), tint: look.style == .artwork ? nil : StrataLooks.tint(StrataLooks.colors(look, app: selected, store: artwork)), playing: phase == .active && visible && !busy && !details)
             LinearGradient(colors: [.clear, .black.opacity(0.35)], startPoint: .top, endPoint: .bottom)
         }

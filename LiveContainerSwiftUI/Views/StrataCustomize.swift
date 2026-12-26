@@ -111,7 +111,7 @@ struct StrataLookEditor: View {
                             ForEach(StrataLook.Motion.allCases) { Text($0.title).tag($0) }
                         }.pickerStyle(.segmented)
                     }
-                    Section { Slider(value: Binding(get: { look.artwork }, set: { value in change { $0.artwork = value } }), in: 0...1) } header: { Text("Game artwork showing through") } footer: { Text("Used in Cinematic and Big Picture, for games with their own background picture. A video background always plays on its own, unless you give that game its own effect.") }
+                    Section { Slider(value: Binding(get: { look.artwork }, set: { value in change { $0.artwork = value } }), in: 0...1) } header: { Text("Game artwork showing through") } footer: { Text("For games with their own background picture. A video background always plays on its own, unless you give that game its own effect.") }
                 }
             }
             if app == nil {
@@ -127,7 +127,7 @@ struct StrataLookEditor: View {
         if look.style == .artwork {
             ZStack {
                 Color(white: 0.1)
-                if let app, let image = artwork.image(for: liveBoardAppKey(app), kind: .background, mode: "cinematic") ?? LiveBoardIconStore.background(app, dark: false) {
+                if let app, let image = artwork.image(for: liveBoardAppKey(app), kind: .background) ?? LiveBoardIconStore.background(app, dark: false) {
                     Image(uiImage: image).resizable().scaledToFill()
                 } else { Label("Each game’s own picture", systemImage: "photo").foregroundStyle(.secondary) }
             }.frame(height: 190).clipped()
