@@ -1,42 +1,80 @@
 import SwiftUI
+import AVFoundation
 
 /// One of a game's pictures. Choosing one applies it to every interface that shows it.
 enum StrataArtSlot: String, CaseIterable, Identifiable {
-    case background, cover, portrait
+    case background, cover, portrait, icon
+    /// The pictures "Reset pictures" clears.
+    static let artwork: [Self] = [.background, .cover, .portrait]
     var id: String { rawValue }
     var title: String {
         switch self {
         case .background: return "Background"
-        case .cover: return "Cover"
+        case .cover: return "Landscape cover"
         case .portrait: return "Portrait cover"
+        case .icon: return "Icon"
         }
     }
     var guidance: String {
         switch self {
         case .background: return "Fills the screen behind the game in every interface. Wide pictures, videos and GIFs look best."
         case .cover: return "The game’s tile in every interface. Some tiles are square and some are wide, so keep the important part in the middle."
-        case .portrait: return "The tall poster in Shelf and Big Picture. Optional: without it, they use the cover."
+        case .portrait: return "The tall poster in Shelf and Big Picture. Optional: without it, they use the landscape cover."
+        case .icon: return "The app icon in Strata, iOS Home included. Square pictures look best. A video or GIF becomes a still."
         }
     }
-    var ratio: CGFloat { self == .background ? 16 / 9 : self == .cover ? 1 : 0.68 }
-    var kind: LiveBoardArtworkStore.Kind { self == .background ? .background : self == .cover ? .cover : .portrait }
+    var ratio: CGFloat {
+        switch self {
+        case .background, .cover: return 16 / 9
+        case .portrait: return 0.68
+        case .icon: return 1
+        }
+    }
+    /// What to search the web for.
+    var searchWords: String {
+        switch self {
+        case .background: return "game wallpaper"
+        case .cover: return "game cover art"
+        case .portrait: return "game poster"
+        case .icon: return "game icon"
+        }
+    }
+    private var kind: LiveBoardArtworkStore.Kind { self == .background ? .background : self == .portrait ? .portrait : .cover }
 
-    @MainActor func image(_ key: String, _ store: LiveBoardArtworkStore) -> UIImage? {
-        self == .background ? store.image(for: key, kind: kind) : store.tile(for: key, kind: kind)
+    @MainActor func image(_ app: LCAppModel, _ store: LiveBoardArtworkStore) -> UIImage? {
+        switch self {
+        case .icon: return LiveBoardIconStore.image(app, dark: false)
+        case .background: return store.image(for: liveBoardAppKey(app), kind: kind)
+        case .cover, .portrait: return store.tile(for: liveBoardAppKey(app), kind: kind)
+        }
     }
-    @MainActor func motion(_ key: String, _ store: LiveBoardArtworkStore) -> URL? {
-        store.motionURL(for: key, kind: kind)
+    @MainActor func motion(_ app: LCAppModel, _ store: LiveBoardArtworkStore) -> URL? { self == .icon ? nil : store.motionURL(for: liveBoardAppKey(app), kind: kind) }
+    @MainActor func isSet(_ app: LCAppModel, _ store: LiveBoardArtworkStore) -> Bool {
+        self == .icon ? LiveBoardAppCustomization.shared.image(app) != nil : store.hasArtwork(for: liveBoardAppKey(app), kind: kind)
     }
-    @MainActor func isSet(_ key: String, _ store: LiveBoardArtworkStore) -> Bool { store.hasArtwork(for: key, kind: kind) }
-    @MainActor func save(_ image: UIImage, _ key: String, _ store: LiveBoardArtworkStore) throws {
-        try store.save(image, for: key, kind: kind)
+    @MainActor func save(_ image: UIImage, _ app: LCAppModel, _ store: LiveBoardArtworkStore) throws {
+        if self == .icon { try LiveBoardAppCustomization.shared.saveIcon(image, app: app) } else { try store.save(image, for: liveBoardAppKey(app), kind: kind) }
     }
-    @MainActor func saveMotion(_ url: URL, _ key: String, _ store: LiveBoardArtworkStore) throws {
+    @MainActor func saveMotion(_ url: URL, _ app: LCAppModel, _ store: LiveBoardArtworkStore) throws {
+        if self == .icon {
+            guard let still = Self.firstFrame(url) else { throw CocoaError(.fileReadCorruptFile) }
+            try save(still, app, store)
+            return
+        }
+        let key = liveBoardAppKey(app)
         try store.saveMotion(url, for: key, kind: kind)
         // A video plays on its own, so an effect picked earlier for this game would hide it.
         if self == .background, let own = StrataLooks.shared.own(key), own.style != .artwork { StrataLooks.shared.set(nil, for: key) }
     }
-    @MainActor func remove(_ key: String, _ store: LiveBoardArtworkStore) { store.remove(for: key, kind: kind) }
+    @MainActor func remove(_ app: LCAppModel, _ store: LiveBoardArtworkStore) {
+        if self == .icon { LiveBoardAppCustomization.shared.resetIcon(app) } else { store.remove(for: liveBoardAppKey(app), kind: kind) }
+    }
+    private static func firstFrame(_ url: URL) -> UIImage? {
+        if url.pathExtension.lowercased() == "gif" { return UIImage(contentsOfFile: url.path) }
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        generator.appliesPreferredTrackTransform = true
+        return (try? generator.copyCGImage(at: .zero, actualTime: nil)).map { UIImage(cgImage: $0) }
+    }
 }
 
 /// Everything about how one game looks and sounds, in one place.
@@ -56,14 +94,15 @@ struct StrataGameDesign: View {
                 StrataDesignPreview(app: app, artwork: artwork)
                 VStack(alignment: .leading, spacing: 12) {
                     heading("Pictures", "Set once, used in every interface. Tap one to change it.")
-                    HStack(alignment: .top, spacing: 12) { ForEach(StrataArtSlot.allCases) { slot in slotCard(slot) } }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12)], spacing: 12) { ForEach(StrataArtSlot.allCases) { slot in slotCard(slot) } }
+                    StrataLinkBar(app: app, slot: nil, artwork: artwork)
                 }
                 VStack(alignment: .leading, spacing: 12) {
                     heading("Style", "Give this game its own mood.")
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
                         StrataDesignLink(title: "Background effect", detail: effectDetail, symbol: "drop.fill", tint: .cyan) { StrataLookEditor(app: app, artwork: artwork) }
                         StrataDesignLink(title: "Preview sound", detail: sounds.url(key) == nil ? "None" : "Added", symbol: "music.note", tint: .pink) { StrataPreviewSoundView(app: app) }
-                        StrataDesignLink(title: "Name & icon", detail: customization.name(app), symbol: "character.cursor.ibeam", tint: .orange) { StrataNameIconView(app: app) }
+                        StrataDesignLink(title: "Name", detail: customization.name(app), symbol: "character.cursor.ibeam", tint: .orange) { StrataNameView(app: app) }
                         StrataDesignLink(title: "Discord & forums", detail: links == 0 ? "None" : links == 1 ? "1 link" : "\(links) links", symbol: "bubble.left.and.bubble.right.fill", tint: .indigo) { StrataCommunityView(app: app) }
                     }
                 }
@@ -94,18 +133,18 @@ struct StrataGameDesign: View {
         }
     }
     private func state(_ slot: StrataArtSlot) -> String {
-        if slot.motion(key, artwork) != nil { return "Video or GIF" }
-        return slot.isSet(key, artwork) ? "Your picture" : "Automatic"
+        if slot.motion(app, artwork) != nil { return "Video or GIF" }
+        return slot.isSet(app, artwork) ? "Your picture" : "Automatic"
     }
     private var resetButton: some View {
         VStack(alignment: .leading, spacing: 6) {
             Button {
-                if confirmingReset { StrataArtSlot.allCases.forEach { $0.remove(key, artwork) }; confirmingReset = false } else { confirmingReset = true }
+                if confirmingReset { StrataArtSlot.artwork.forEach { $0.remove(app, artwork) }; confirmingReset = false } else { confirmingReset = true }
             } label: {
                 Label(confirmingReset ? "Tap again to remove all three pictures" : "Reset pictures", systemImage: "arrow.counterclockwise")
                     .font(.subheadline.weight(.semibold)).foregroundStyle(.red).frame(maxWidth: .infinity, minHeight: 46)
                     .background(Color.red.opacity(confirmingReset ? 0.22 : 0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous)).contentShape(Rectangle())
-            }.buttonStyle(.strataPlain).disabled(!StrataArtSlot.allCases.contains { $0.isSet(key, artwork) })
+            }.buttonStyle(.strataPlain).disabled(!StrataArtSlot.artwork.contains { $0.isSet(app, artwork) })
             Text("Goes back to the automatic pictures. The effect, sound, name and icon stay.").font(.caption).foregroundStyle(.secondary)
         }
     }
@@ -125,7 +164,7 @@ private struct StrataDesignPreview: View {
             .overlay { LinearGradient(colors: [.clear, .black.opacity(0.45)], startPoint: .center, endPoint: .bottom) }
             .overlay(alignment: .bottomLeading) {
                 HStack(alignment: .bottom, spacing: 12) {
-                    StrataSlotThumbnail(app: app, slot: .cover, artwork: artwork).frame(width: 64, height: 64)
+                    StrataSlotThumbnail(app: app, slot: .cover, artwork: artwork).frame(width: 100, height: 56)
                     VStack(alignment: .leading, spacing: 3) {
                         Text("PREVIEW").font(.system(size: 9, weight: .bold)).tracking(1.5).foregroundStyle(.white.opacity(0.7))
                         Text(customization.name(app)).font(.title3.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6)
@@ -136,12 +175,12 @@ private struct StrataDesignPreview: View {
             .accessibilityElement(children: .combine)
     }
     @ViewBuilder private var background: some View {
-        let look = looks.backdrop(key, video: StrataArtSlot.background.motion(key, artwork) != nil)
+        let look = looks.backdrop(key, video: StrataArtSlot.background.motion(app, artwork) != nil)
         ZStack {
             if look.style != .artwork { StrataBackdropView(look: look, colors: StrataLooks.colors(look, app: app, store: artwork)) }
-            if let video = StrataArtSlot.background.motion(key, artwork) {
+            if let video = StrataArtSlot.background.motion(app, artwork) {
                 if look.style == .artwork { StrataMotionView(url: video, playing: true, maxPixels: 640).id(video) }
-            } else if let image = StrataArtSlot.background.image(key, artwork) {
+            } else if let image = StrataArtSlot.background.image(app, artwork) {
                 fill(image).opacity(look.style == .artwork ? 1 : look.artwork)
             } else if look.style == .artwork, let image = LiveBoardIconStore.background(app, dark: false) { fill(image) }
         }
@@ -157,9 +196,9 @@ private struct StrataSlotThumbnail: View {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         Color(white: 0.14).aspectRatio(slot.ratio, contentMode: .fit)
             .overlay {
-                if let image = slot.image(liveBoardAppKey(app), artwork) { Image(uiImage: image).resizable().scaledToFill() }
+                if let image = slot.image(app, artwork) { Image(uiImage: image).resizable().scaledToFill() }
                 else if slot == .background, let image = LiveBoardIconStore.background(app, dark: false) { Image(uiImage: image).resizable().scaledToFill() }
-                else { LiveBoardIconImage(app: app, dark: false).padding(slot == .portrait ? 8 : 0) }
+                else { LiveBoardIconImage(app: app, dark: false).padding(slot == .icon ? 0 : 10) }
             }
             .clipShape(shape).overlay(shape.strokeBorder(.white.opacity(0.14)))
     }
@@ -206,9 +245,9 @@ private struct StrataArtSlotView: View {
     let app: LCAppModel
     let slot: StrataArtSlot
     @ObservedObject var artwork: LiveBoardArtworkStore
+    @ObservedObject private var customization = LiveBoardAppCustomization.shared
     @State private var picking = false
     @State private var failure: String?
-    private var key: String { liveBoardAppKey(app) }
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {
@@ -217,8 +256,9 @@ private struct StrataArtSlotView: View {
                 VStack(spacing: 10) {
                     Button { failure = nil; picking = true } label: { row("Choose from Photos", detail: "Picture, video or GIF", symbol: "photo.on.rectangle", tint: .green) }.buttonStyle(.strataPlain)
                     StrataDesignPageButton { StrataArtworkBrowser(app: app, slot: slot, artwork: artwork) } label: { row("Find online", detail: "Pictures, GIFs and videos by the game’s name", symbol: "magnifyingglass", tint: .blue) }
-                    if slot.isSet(key, artwork) {
-                        Button { slot.remove(key, artwork) } label: { row("Remove", detail: "Use the automatic picture", symbol: "trash.fill", tint: .red) }.buttonStyle(.strataPlain)
+                    StrataLinkBar(app: app, slot: slot, artwork: artwork)
+                    if slot.isSet(app, artwork) {
+                        Button { slot.remove(app, artwork) } label: { row("Remove", detail: slot == .icon ? "Use the original icon" : "Use the automatic picture", symbol: "trash.fill", tint: .red) }.buttonStyle(.strataPlain)
                     }
                 }
                 if let failure { Text(failure).font(.footnote).foregroundStyle(.red) }
@@ -231,15 +271,15 @@ private struct StrataArtSlotView: View {
                 do {
                     if let motion {
                         defer { try? FileManager.default.removeItem(at: motion) }
-                        try slot.saveMotion(motion, key, artwork)
-                    } else if let image { try slot.save(image, key, artwork) } else { failure = error }
+                        try slot.saveMotion(motion, app, artwork)
+                    } else if let image { try slot.save(image, app, artwork) } else { failure = error }
                 } catch { failure = error.localizedDescription }
                 picking = false
             }
         }
     }
     @ViewBuilder private var preview: some View {
-        if let video = slot.motion(key, artwork) {
+        if let video = slot.motion(app, artwork) {
             Color.black.aspectRatio(slot.ratio, contentMode: .fit).overlay { StrataMotionView(url: video, playing: true, maxPixels: 640).id(video) }
                 .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         } else { StrataSlotThumbnail(app: app, slot: slot, artwork: artwork) }

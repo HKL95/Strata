@@ -194,7 +194,7 @@ struct StrataArtworkBrowser: View {
     private var suggestion: String {
         let name = LiveBoardAppCustomization.shared.name(app)
         switch page.media {
-        case .pictures: return name + (slot == .background ? " game wallpaper" : slot == .cover ? " game cover art" : " game poster")
+        case .pictures: return name + " " + slot.searchWords
         case .gifs: return name + " game gif"
         case .videos: return name + " live wallpaper mp4 download"
         }
@@ -436,11 +436,11 @@ private struct StrataPictureUse: View {
     }
     private func load() async {
         guard image == nil, motion == nil else { return }
-        if await open(picture.full) { return }
+        if await open(picture.full, followsPage: true) { return }
         if let thumbnail = picture.thumbnail, await open(thumbnail) { note = "The original isn’t available, so this is the smaller still version."; return }
-        note = "This one couldn’t be downloaded. Try another, or use the site’s own Download button in Web page."
+        note = "This one couldn’t be downloaded. Check that the link opens a picture, GIF or MP4, or try another."
     }
-    private func open(_ url: URL) async -> Bool {
+    private func open(_ url: URL, followsPage: Bool = false) async -> Bool {
         guard let file = await fetch(url) else { return false }
         let size = (try? file.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
         guard size > 0, size <= 100 * 1024 * 1024 else { try? FileManager.default.removeItem(at: file); return false }
@@ -459,9 +459,28 @@ private struct StrataPictureUse: View {
         }
         defer { try? FileManager.default.removeItem(at: file) }
         let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 3000] as CFDictionary
-        guard let source = CGImageSourceCreateWithURL(file as CFURL, nil), let decoded = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else { return false }
+        guard let source = CGImageSourceCreateWithURL(file as CFURL, nil), let decoded = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else {
+            // Not a picture: perhaps a web page, which usually names its main video or picture.
+            guard followsPage, size < 4_000_000, let data = try? Data(contentsOf: file) else { return false }
+            for link in Self.mainMedia(String(decoding: data, as: UTF8.self), page: url) { if await open(link) { return true } }
+            return false
+        }
         image = UIImage(cgImage: decoded)
         return true
+    }
+    private static func mainMedia(_ page: String, page address: URL) -> [URL] {
+        var found: [URL] = []
+        for name in ["og:video:secure_url", "og:video:url", "og:video", "og:image:secure_url", "og:image", "twitter:image"] {
+            let quoted = NSRegularExpression.escapedPattern(for: name)
+            for pattern in ["<meta[^>]*[\"']\(quoted)[\"'][^>]*content=[\"']([^\"']+)", "<meta[^>]*content=[\"']([^\"']+)[\"'][^>]*[\"']\(quoted)[\"']"] {
+                guard let expression = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive),
+                      let match = expression.firstMatch(in: page, range: NSRange(page.startIndex..., in: page)),
+                      let range = Range(match.range(at: 1), in: page),
+                      let url = URL(string: page[range].replacingOccurrences(of: "&amp;", with: "&"), relativeTo: address)?.absoluteURL else { continue }
+                if ["http", "https"].contains(url.scheme ?? ""), !found.contains(url) { found.append(url) }
+            }
+        }
+        return found
     }
     private func fetch(_ url: URL) async -> URL? {
         if url.isFileURL { return url }
@@ -478,9 +497,57 @@ private struct StrataPictureUse: View {
     }
     private func use(_ slot: StrataArtSlot) {
         do {
-            if let motion { try slot.saveMotion(motion, liveBoardAppKey(app), artwork) }
-            else if let image { try slot.save(image, liveBoardAppKey(app), artwork) }
+            if let motion { try slot.saveMotion(motion, app, artwork) }
+            else if let image { try slot.save(image, app, artwork) }
             note = "Saved as \(slot.title.lowercased()). Tap Done to go back."
         } catch { note = error.localizedDescription }
+    }
+}
+
+/// Uses a picture, GIF or video straight from a copied link, or a copied picture.
+struct StrataLinkBar: View {
+    let app: LCAppModel
+    /// Where it goes; nil asks after showing it.
+    let slot: StrataArtSlot?
+    let artwork: LiveBoardArtworkStore
+    @State private var address = ""
+    @State private var chosen: StrataPicturePage.Found?
+    @State private var problem: String?
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Image(systemName: "link").foregroundStyle(.secondary)
+                TextField("Paste a picture, GIF or video link", text: $address)
+                    .keyboardType(.URL).autocapitalization(.none).disableAutocorrection(true).submitLabel(.go).onSubmit(open)
+                Button(action: paste) { pill("Paste", filled: address.isEmpty) }.buttonStyle(.strataPlain).accessibilityIdentifier("design.paste")
+                if !address.isEmpty { Button(action: open) { pill("Use", filled: true) }.buttonStyle(.strataPlain).accessibilityIdentifier("design.useLink") }
+            }
+            .padding(.leading, 14).padding(.trailing, 8).frame(minHeight: 52)
+            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            if let problem { Text(problem).font(.caption).foregroundStyle(.orange) }
+            else if slot == nil { Text("You’ll see it first, then choose background, cover or icon.").font(.caption).foregroundStyle(.secondary) }
+        }
+        .sheet(item: $chosen, onDismiss: { address = "" }) { StrataPictureUse(app: app, slot: slot ?? .background, picture: $0, referer: nil, artwork: artwork) }
+    }
+    private func pill(_ title: String, filled: Bool) -> some View {
+        Text(title).font(.subheadline.weight(.semibold)).padding(.horizontal, 14).frame(height: 36)
+            .foregroundStyle(filled ? Color.black : .white).background(filled ? Color.white : .white.opacity(0.15), in: Capsule()).contentShape(Capsule())
+    }
+    /// A copied link opens right away; a copied picture works too.
+    private func paste() {
+        problem = nil
+        let board = UIPasteboard.general
+        if let text = (board.url?.absoluteString ?? board.string)?.trimmingCharacters(in: .whitespacesAndNewlines), StrataGameLink.url(text) != nil { address = text; open(); return }
+        if let data = board.image?.pngData() {
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+            if (try? data.write(to: file)) != nil { chosen = StrataPicturePage.Found(id: file.path, full: file, thumbnail: nil, badge: nil); return }
+        }
+        problem = "Copy a link or a picture first, then tap Paste."
+    }
+    private func open() {
+        guard let url = StrataGameLink.url(address), url.scheme != "discord" else { problem = "That doesn’t look like a link."; return }
+        problem = nil
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        chosen = StrataPicturePage.Found(id: url.absoluteString, full: url, thumbnail: nil, badge: nil)
     }
 }

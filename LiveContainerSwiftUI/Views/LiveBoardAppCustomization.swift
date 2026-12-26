@@ -62,12 +62,10 @@ import SwiftUI
 }
 
 /// Pushed from Game Design.
-struct StrataNameIconView: View {
+struct StrataNameView: View {
     let app: LCAppModel
     @ObservedObject private var customization = LiveBoardAppCustomization.shared
     @State private var name = ""
-    @State private var choosingIcon = false
-    @State private var error: String?
     var body: some View {
             Form {
                 Section("App name") {
@@ -76,20 +74,8 @@ struct StrataNameIconView: View {
                     Button("Save name") { customization.rename(app, to: name); name = customization.name(app) }.accessibilityIdentifier("appearance.saveName")
                     Button("Restore original name") { customization.rename(app, to: ""); name = customization.name(app) }
                 }
-                Section("App icon") {
-                    LiveBoardIconImage(app: app, dark: false).frame(width: 72, height: 72).clipShape(RoundedRectangle(cornerRadius: 16))
-                    Button("Choose image from Photos") { choosingIcon = true }.accessibilityIdentifier("appearance.chooseIcon")
-                    Button("Restore original icon") { customization.resetIcon(app) }
-                    Text("Names and icons appear in all interfaces. Covers are set in Game Design › Pictures.").font(.footnote).foregroundStyle(.secondary)
-                }
-                if let error { Section { Text(error).foregroundStyle(.red) } }
-            }.navigationTitle("Name & icon")
+                Section { Text("The name appears in every interface.").font(.footnote).foregroundStyle(.secondary) }
+            }.navigationTitle("Name")
         .onAppear { name = customization.name(app) }
-        .sheet(isPresented: $choosingIcon) {
-            LiveBoardWallpaperPicker { image in
-                if let image { do { try customization.saveIcon(image, app: app) } catch { self.error = error.localizedDescription } }
-                choosingIcon = false
-            }
-        }
     }
 }
